@@ -1,0 +1,21 @@
+{
+  "name": "wanyung-ime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "萬用注音 wanYung IME",
+  "type": "module",
+  "scripts": {
+    "build:dict": "node scripts/build-dict.mjs",
+    "copy:static": "node scripts/copy-static.mjs",
+    "build": "npm run build:dict && tsc && npm run copy:static",
+    "start": "npm run build && node dist/src/server.js",
+    "test": "npm run build:dict && tsc && node --test dist/tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "typescript": "^5.9.3"
+  }
+}
