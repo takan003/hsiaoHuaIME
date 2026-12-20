@@ -10,7 +10,8 @@
     "build": "npm run build:dict && tsc && npm run copy:static",
     "start": "npm run build && node dist/src/server.js",
     "test": "npm run build:dict && tsc && node --test dist/tests/*.test.js",
-    "build:native": "powershell -NoProfile -ExecutionPolicy Bypass -File native/build.ps1"
+    "build:native": "powershell -NoProfile -ExecutionPolicy Bypass -File native/build.ps1",
+    "package": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-package.ps1"
   },
   "engines": {
     "node": ">=20"

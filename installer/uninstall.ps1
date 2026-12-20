@@ -8,10 +8,10 @@ function Test-Admin {
 
 if (-not (Test-Admin)) {
   $script = $MyInvocation.MyCommand.Path
-  Start-Process -FilePath powershell.exe -Verb RunAs -ArgumentList @(
+  $process = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`""
-  ) | Out-Null
-  exit 0
+  )
+  exit $process.ExitCode
 }
 
 $reg64 = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
@@ -47,5 +47,7 @@ foreach ($dest in $roots) {
     Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
+
+Remove-Item -Path 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HsiaoHuaIME' -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host '小花輸入法已移除。若檔案仍被占用，請登出後再刪除安裝目錄。'

@@ -88,10 +88,13 @@ void AddProgramUi(std::vector<std::wstring>& roots, const wchar_t* envName, cons
 
 bool UiRootReady(const std::wstring& root) {
   if (root.empty() || !FileExists(root + L"\\app\\main.cjs")) return false;
-  return FileExists(root + L"\\runtime\\小花輸入法.exe") || FileExists(root + L"\\runtime\\electron.exe");
+  return FileExists(root + L"\\runtime\\HsiaoHuaIME.exe") || FileExists(root + L"\\runtime\\小花輸入法.exe") ||
+         FileExists(root + L"\\runtime\\electron.exe");
 }
 
 std::wstring UiExecutable(const std::wstring& root) {
+  const std::wstring ascii = root + L"\\runtime\\HsiaoHuaIME.exe";
+  if (FileExists(ascii)) return ascii;
   const std::wstring branded = root + L"\\runtime\\小花輸入法.exe";
   if (FileExists(branded)) return branded;
   return root + L"\\runtime\\electron.exe";

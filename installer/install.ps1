@@ -8,10 +8,10 @@ function Test-Admin {
 
 if (-not (Test-Admin)) {
   $script = $MyInvocation.MyCommand.Path
-  Start-Process -FilePath powershell.exe -Verb RunAs -ArgumentList @(
+  $process = Start-Process -FilePath powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList @(
     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`""
-  ) | Out-Null
-  exit 0
+  )
+  exit $process.ExitCode
 }
 
 function Copy-Replace([string]$src, [string]$dst) {
@@ -56,7 +56,8 @@ function Publish-LegacyUi([string]$uiDest, [string]$legacy) {
   }
   $runtime = Join-Path $legacyUi 'runtime'
   $electron = Join-Path $runtime 'electron.exe'
-  $branded = Join-Path $runtime '小花輸入法.exe'
+  $branded = Join-Path $runtime 'HsiaoHuaIME.exe'
+  if (-not (Test-Path -LiteralPath $branded)) { $branded = Join-Path $runtime '小花輸入法.exe' }
   if (-not (Test-Path -LiteralPath $electron) -and (Test-Path -LiteralPath $branded)) {
     Copy-Item -LiteralPath $branded -Destination $electron -Force
   }
@@ -116,10 +117,12 @@ Copy-Replace (Join-Path $source86 $dllName) (Join-Path $dest "x86\$dllName")
 Copy-Replace (Join-Path $source86 'dict.bin') (Join-Path $dest 'x86\dict.bin')
 
 $uiSource = Join-Path $root 'native\out\ui'
-if (-not (Test-Path (Join-Path $uiSource 'runtime\小花輸入法.exe'))) {
+if (-not (Test-Path -LiteralPath (Join-Path $uiSource 'runtime\HsiaoHuaIME.exe')) -and
+    -not (Test-Path -LiteralPath (Join-Path $uiSource 'runtime\小花輸入法.exe'))) {
   $uiSource = Join-Path $here 'ui'
 }
-if (Test-Path (Join-Path $uiSource 'runtime\小花輸入法.exe')) {
+if ((Test-Path -LiteralPath (Join-Path $uiSource 'runtime\HsiaoHuaIME.exe')) -or
+    (Test-Path -LiteralPath (Join-Path $uiSource 'runtime\小花輸入法.exe'))) {
   $uiDest = Join-Path $dest 'ui'
   Remove-LinkOrTree (Join-Path $legacy 'ui')
   if (Test-Path $uiDest) { Remove-Item $uiDest -Recurse -Force }
@@ -127,6 +130,20 @@ if (Test-Path (Join-Path $uiSource 'runtime\小花輸入法.exe')) {
   Publish-LegacyUi $uiDest $legacy
 }
 Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') (Join-Path $dest 'uninstall.ps1') -Force
+$uninstallKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\HsiaoHuaIME'
+New-Item -Path $uninstallKey -Force | Out-Null
+$icon = Join-Path $dest 'ui\runtime\HsiaoHuaIME.exe'
+if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $dest 'ui\runtime\小花輸入法.exe' }
+if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $dest 'HsiaoHuaTSF.dll' }
+$uninstallCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
+Set-ItemProperty -Path $uninstallKey -Name DisplayName -Value '小花輸入法'
+Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '1.0.0'
+Set-ItemProperty -Path $uninstallKey -Name Publisher -Value '小花輸入法'
+Set-ItemProperty -Path $uninstallKey -Name InstallLocation -Value $dest
+Set-ItemProperty -Path $uninstallKey -Name DisplayIcon -Value $icon
+Set-ItemProperty -Path $uninstallKey -Name UninstallString -Value $uninstallCmd
+Set-ItemProperty -Path $uninstallKey -Name NoModify -Value 1 -Type DWord
+Set-ItemProperty -Path $uninstallKey -Name NoRepair -Value 1 -Type DWord
 
 Register-Ime $reg64 (Join-Path $dest $dllName)
 Register-Ime $reg86 (Join-Path $dest "x86\$dllName")
