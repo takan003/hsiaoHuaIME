@@ -90,6 +90,19 @@ int wmain(int argc, wchar_t** argv) {
       if (tone != "ˇ") failures += Fail("bare tone", tone, "ˇ");
     }
     {
+      wanyung::Composer idle(&dict);
+      if (idle.Consumes(wanyung::KeyEvent{"ArrowDown"})) {
+        failures += Fail("idle down", "consumed", "passed through");
+      }
+      wanyung::Composer composing(&dict);
+      TypeKeys(composing, {"s", "u", "3"});
+      if (!composing.Consumes(wanyung::KeyEvent{"ArrowDown"})) {
+        failures += Fail("composing down", "passed through", "consumed");
+      }
+      composing.HandleKey(wanyung::KeyEvent{"ArrowDown"});
+      if (!composing.State().candidatesOpen) failures += Fail("composing down opens", "closed", "open");
+    }
+    {
       wanyung::Composer composer(&dict);
       TypeKeys(composer, {"s", "u", "3", "c", "l", "3"});
       composer.HandleKey(wanyung::KeyEvent{"Home"});

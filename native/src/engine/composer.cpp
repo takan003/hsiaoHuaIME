@@ -305,6 +305,9 @@ bool Composer::Consumes(const KeyEvent& event) const {
   const std::string chord = ChordOf(event);
   if (MatchesActionHotkey(dict_->Settings(), chord)) {
     if (NormalizeChord(dict_->Settings().hotkeys.restoreZhuyin) == chord) return IsComposing();
+    if (NormalizeChord(dict_->Settings().hotkeys.openCandidates) == chord) {
+      return IsComposing() || candidatesOpen_ || punctuationOpen_;
+    }
     return true;
   }
   if (event.ctrl) return false;
