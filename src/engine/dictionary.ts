@@ -6,10 +6,14 @@ export class Dictionary {
   readonly data: DictionaryData;
   private userFreq = new Map<string, number>();
   private totalFreq = 1;
+  private totalChars = 1;
+  private vocabSize = 1;
 
   constructor(data: DictionaryData) {
     this.data = data;
     this.totalFreq = Object.values(data.freq).reduce((sum, value) => sum + value, 0) + Object.keys(data.freq).length;
+    this.totalChars = Object.values(data.charFreq ?? {}).reduce((sum, value) => sum + value, 0) + 1;
+    this.vocabSize = Math.max(Object.keys(data.charFreq ?? {}).length, 1);
   }
 
   learn(text: string): void {
@@ -44,6 +48,25 @@ export class Dictionary {
     let score = Math.log((freq + 1) / this.totalFreq) + user / 12;
     if (reading && this.data.heterophony[text] === reading) score += 0.35;
     if (raw.startsWith('MACRO@')) score += 0.8;
+    return score;
+  }
+
+  charLogProb(prev: string, current: string): number {
+    const unigram = ((this.data.charFreq?.[current] ?? 0) + 1) / (this.totalChars + this.vocabSize);
+    if (!prev) return Math.log(unigram);
+    const bigram = this.data.bigram?.[`${prev}\t${current}`] ?? 0;
+    const prevCount = this.data.charFreq?.[prev] ?? 0;
+    const conditional = (bigram + 0.05) / (prevCount + 5);
+    return Math.log(0.82 * conditional + 0.18 * unigram);
+  }
+
+  sequenceScore(prev: string, text: string): number {
+    let score = 0;
+    let cursor = prev;
+    for (const character of text) {
+      score += this.charLogProb(cursor, character);
+      cursor = character;
+    }
     return score;
   }
 

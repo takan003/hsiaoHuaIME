@@ -8,6 +8,7 @@ export interface KeyEventLike {
   ctrl?: boolean;
   alt?: boolean;
   meta?: boolean;
+  literal?: boolean;
 }
 
 export interface Candidate {
@@ -31,6 +32,10 @@ export interface ComposerState {
   composition: string;
   syllables: SyllableState[];
   cursor: number;
+  caret: number;
+  targetIndex: number;
+  targetOffset: number;
+  targetText: string;
   candidates: Candidate[];
   candidateIndex: number;
   candidatesOpen: boolean;
@@ -45,4 +50,6 @@ export interface DictionaryData {
   phrasesToneless: Record<string, string[]>;
   freq: Record<string, number>;
   heterophony: Record<string, string>;
+  charFreq: Record<string, number>;
+  bigram: Record<string, number>;
 }

@@ -80,8 +80,42 @@ for (const line of readLines('heterophony1.list')) {
   if (character && reading) heterophony[character] = reading;
 }
 
+const charFreq = {};
+const bigram = {};
+
+function addChar(character, count) {
+  if (!character) return;
+  charFreq[character] = (charFreq[character] ?? 0) + count;
+}
+
+function addBigram(left, right, count) {
+  if (!left || !right) return;
+  const key = `${left}\t${right}`;
+  bigram[key] = (bigram[key] ?? 0) + count;
+}
+
+function addPhraseLm(phrase, count) {
+  const chars = [...phrase];
+  for (let i = 0; i < chars.length; i += 1) {
+    addChar(chars[i], count);
+    if (i > 0) addBigram(chars[i - 1], chars[i], count);
+  }
+}
+
+for (const line of readLines('BPMFBase.txt')) {
+  const [character] = line.split(/\s+/);
+  if (!character) continue;
+  addPhraseLm(character, Math.max(freq[character] ?? 0, 1));
+}
+
+for (const line of readLines('BPMFMappings.txt')) {
+  const phrase = line.split(/\s+/)[0];
+  if (!phrase) continue;
+  addPhraseLm(phrase, Math.max(freq[phrase] ?? 0, 1));
+}
+
 const dict = {
-  version: 1,
+  version: 2,
   source: 'McBopomofo BPMFBase/BPMFMappings/phrase.occ/Symbols/heterophony1',
   charsExact: Object.fromEntries(charsExact),
   charsToneless: Object.fromEntries(charsToneless),
@@ -89,6 +123,8 @@ const dict = {
   phrasesToneless: Object.fromEntries(phrasesToneless),
   freq,
   heterophony,
+  charFreq,
+  bigram,
 };
 
 mkdirSync(outDir, { recursive: true });

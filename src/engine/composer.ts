@@ -8,6 +8,7 @@ interface Slot {
   text: string;
   locked: boolean;
   loose: boolean;
+  literal: boolean;
 }
 
 export class Composer {
@@ -17,6 +18,7 @@ export class Composer {
   private slots: Slot[] = [];
   private current = new SyllableBuilder();
   private cursor = 0;
+  private caret = 0;
   private candidates: Candidate[] = [];
   private candidateIndex = 0;
   private candidatesOpen = false;
@@ -31,19 +33,29 @@ export class Composer {
   getState(): ComposerState {
     const converted = this.slots.map((slot) => slot.text).join('');
     const preedit = this.current.empty ? '' : displayReading(this.current.reading);
+    const before = this.slots.slice(0, this.caret).map((slot) => slot.text).join('');
+    const after = this.slots.slice(this.caret).map((slot) => slot.text).join('');
+    const targetIndex = this.targetIndex();
+    let targetOffset = 0;
+    for (let i = 0; i < targetIndex; i += 1) targetOffset += [...(this.slots[i]?.text ?? '')].length;
+    if (this.caret <= targetIndex) targetOffset += [...preedit].length;
     return {
       mode: this.mode,
       layout: this.layout,
       composing: this.slots.length > 0 || !this.current.empty || this.punctuationOpen,
       preedit,
       converted,
-      composition: `${converted}${preedit}`,
+      composition: `${before}${preedit}${after}`,
       syllables: this.slots.map((slot) => ({
         reading: slot.builder.reading,
         text: slot.text,
         locked: slot.locked,
       })),
       cursor: this.cursor,
+      caret: [...before].length + [...preedit].length,
+      targetIndex,
+      targetOffset,
+      targetText: this.slots[targetIndex]?.text ?? '',
       candidates: this.candidates,
       candidateIndex: this.candidateIndex,
       candidatesOpen: this.candidatesOpen || this.punctuationOpen,
@@ -77,8 +89,11 @@ export class Composer {
     if (meta || alt) return this.getState();
 
     if (ctrl) {
-      const punct = CTRL_PUNCTUATION[key];
-      if (punct) this.commitText(punct);
+      const punct = CTRL_PUNCTUATION[key] ?? CTRL_PUNCTUATION[key.toLowerCase()];
+      if (punct) {
+        if (this.isComposing()) this.commitComposition(true);
+        this.commitText(punct);
+      }
       return this.getState();
     }
 
@@ -103,7 +118,7 @@ export class Composer {
       return this.getState();
     }
     if (key === 'Backspace') {
-      this.backspace();
+      this.backspace(shift);
       return this.getState();
     }
     if (key === 'Enter') {
@@ -139,15 +154,15 @@ export class Composer {
       return this.getState();
     }
 
-    const mapped = mapKey(this.layout, key);
+    const mapped = event.literal ? null : mapKey(this.layout, key);
     if (mapped && isBopomofo(mapped)) {
       this.inputSymbol(mapped);
       return this.getState();
     }
 
     if (key.length === 1) {
-      if (this.isComposing()) this.commitComposition(true);
-      this.commitText(key);
+      if (this.isComposing()) this.insertLiteral(key);
+      else this.commitText(key);
     }
     return this.getState();
   }
@@ -163,7 +178,7 @@ export class Composer {
       return;
     }
 
-    const start = this.cursor;
+    const start = this.targetIndex();
     const span = Math.max(1, chosen.reading.split(' ').filter(Boolean).length);
     const end = Math.min(this.slots.length, start + span);
     const chars = [...chosen.text];
@@ -189,7 +204,8 @@ export class Composer {
     this.candidatesOpen = false;
     this.candidates = [];
     this.convertUnlocked();
-    this.cursor = Math.min(Math.max(0, this.slots.length - 1), end);
+    this.caret = Math.min(this.slots.length, end);
+    this.cursor = this.targetIndex();
   }
 
   private handleCandidateKeys(key: string): boolean {
@@ -251,67 +267,129 @@ export class Composer {
   private finalizeCurrent(loose: boolean): void {
     if (this.current.empty) return;
     const builder = this.current.clone();
-    this.slots.push({
+    this.slots.splice(this.caret, 0, {
       builder,
       text: builder.reading,
       locked: false,
       loose: loose && !builder.complete,
+      literal: false,
     });
+    this.caret += 1;
     this.current.clear();
-    this.cursor = Math.max(0, this.slots.length - 1);
+    this.cursor = this.targetIndex();
     this.convertUnlocked();
     this.closeCandidates();
   }
 
   private convertUnlocked(): void {
+    if (this.slots.length === 0) return;
+    const original = this.slots;
+    const rebuilt: Slot[] = [];
+    let index = 0;
+    while (index < original.length) {
+      if (original[index]!.literal) {
+        rebuilt.push(original[index]!);
+        index += 1;
+        continue;
+      }
+      let end = index;
+      while (end < original.length && !original[end]!.literal) end += 1;
+      this.slots = original.slice(index, end);
+      this.convertRange();
+      rebuilt.push(...this.slots);
+      index = end;
+    }
+    this.slots = rebuilt;
+  }
+
+  private convertRange(): void {
     const n = this.slots.length;
     if (n === 0) return;
 
-    const bestScore = Array<number>(n + 1).fill(Number.NEGATIVE_INFINITY);
-    const bestPrev = Array<number>(n + 1).fill(0);
-    const bestText = Array<string>(n + 1).fill('');
-    bestScore[0] = 0;
+    interface PathState {
+      score: number;
+      prevPos: number;
+      prevChar: string;
+      text: string;
+      lastChar: string;
+    }
+
+    const states: Array<Map<string, PathState>> = Array.from({ length: n + 1 }, () => new Map());
+    states[0]!.set('', { score: 0, prevPos: -1, prevChar: '', text: '', lastChar: '' });
+
+    const remember = (pos: number, state: PathState): void => {
+      const current = states[pos]!.get(state.lastChar);
+      if (!current || state.score > current.score) states[pos]!.set(state.lastChar, state);
+      if (states[pos]!.size > 16) {
+        const kept = [...states[pos]!.values()].sort((a, b) => b.score - a.score).slice(0, 16);
+        states[pos] = new Map(kept.map((item) => [item.lastChar, item]));
+      }
+    };
 
     for (let i = 0; i < n; i += 1) {
-      if (!Number.isFinite(bestScore[i])) continue;
+      const incoming = [...states[i]!.values()];
+      if (incoming.length === 0) continue;
       const currentSlot = this.slots[i]!;
-      if (currentSlot.locked) {
-        const score = bestScore[i]! + 50;
-        if (score > bestScore[i + 1]!) {
-          bestScore[i + 1] = score;
-          bestPrev[i + 1] = i;
-          bestText[i + 1] = currentSlot.text;
-        }
-        continue;
-      }
 
-      for (let len = 1; len <= Math.min(6, n - i); len += 1) {
-        const span = this.slots.slice(i, i + len);
-        if (span.some((slot) => slot.locked)) break;
-        const readings = span.map((slot) => slot.builder.reading);
-        const loose = span.some((slot) => slot.loose);
-        const options = this.dict.candidatesFor(readings, loose).filter((item) => [...item.text].length === len);
-        const fallback = readings
-          .map((reading, offset) => this.dict.lookupChars(reading, span[offset]?.loose)[0] ?? reading)
-          .join('');
-        const texts = options.length ? options.map((item) => item.text) : [fallback];
-        for (const text of texts) {
-          const score = bestScore[i]! + this.dict.score(text, readings[0] ?? '');
-          if (score > bestScore[i + len]!) {
-            bestScore[i + len] = score;
-            bestPrev[i + len] = i;
-            bestText[i + len] = text;
+      for (const state of incoming) {
+        if (currentSlot.locked) {
+          const text = currentSlot.text;
+          const lastChar = [...text].at(-1) ?? state.lastChar;
+          remember(i + 1, {
+            score: state.score + 50 + this.dict.sequenceScore(state.lastChar, text),
+            prevPos: i,
+            prevChar: state.lastChar,
+            text,
+            lastChar,
+          });
+          continue;
+        }
+
+        for (let len = 1; len <= Math.min(6, n - i); len += 1) {
+          const span = this.slots.slice(i, i + len);
+          if (span.some((slot) => slot.locked)) break;
+          const readings = span.map((slot) => slot.builder.reading);
+          const loose = span.some((slot) => slot.loose);
+          const options = this.dict
+            .candidatesFor(readings, loose)
+            .filter((item) => [...item.text].length === len && /^[\p{Script=Han}]+$/u.test(item.text))
+            .slice(0, 12);
+          const fallback = readings
+            .map((reading, offset) => this.dict.lookupChars(reading, span[offset]?.loose).find((text) => /^\p{Script=Han}$/u.test(text)) ?? reading)
+            .join('');
+          const texts = options.length ? options.map((item) => item.text) : [fallback];
+          for (const text of texts) {
+            const lastChar = [...text].at(-1) ?? state.lastChar;
+            remember(i + len, {
+              score:
+                state.score +
+                this.dict.sequenceScore(state.lastChar, text) +
+                0.18 * this.dict.score(text, readings[0] ?? ''),
+              prevPos: i,
+              prevChar: state.lastChar,
+              text,
+              lastChar,
+            });
           }
         }
       }
     }
 
+    const ending = [...states[n]!.values()].sort((a, b) => b.score - a.score)[0];
     const pieces: string[] = [];
     let walk = n;
+    let cursor = ending?.lastChar ?? '';
     while (walk > 0) {
-      pieces.push(bestText[walk] || this.slots[walk - 1]?.text || '');
-      const prev = bestPrev[walk] ?? walk - 1;
-      walk = prev < walk ? prev : walk - 1;
+      const state = states[walk]!.get(cursor);
+      if (!state) {
+        pieces.push(this.slots[walk - 1]?.text || '');
+        walk -= 1;
+        cursor = [...(this.slots[walk]?.text ?? '')].at(-1) ?? '';
+        continue;
+      }
+      pieces.push(state.text || this.slots[walk - 1]?.text || '');
+      cursor = state.prevChar;
+      walk = state.prevPos >= 0 ? state.prevPos : walk - 1;
     }
     pieces.reverse();
 
@@ -341,12 +419,14 @@ export class Composer {
   private openCandidates(): void {
     if (!this.current.empty) this.finalizeCurrent(true);
     if (this.slots.length === 0) return;
-    this.cursor = Math.min(this.cursor, this.slots.length - 1);
+    this.cursor = this.targetIndex();
+    if (this.slots[this.cursor]?.literal) return;
     const collected: Candidate[] = [];
     const readings: string[] = [];
     let loose = false;
     for (let len = 1; len <= Math.min(6, this.slots.length - this.cursor); len += 1) {
       const slot = this.slots[this.cursor + len - 1]!;
+      if (slot.literal) break;
       readings.push(slot.builder.reading);
       loose = loose || slot.loose;
       collected.push(...this.dict.candidatesFor([...readings], loose));
@@ -381,19 +461,45 @@ export class Composer {
   }
 
   private moveCursor(delta: number): void {
+    if (!this.current.empty) this.finalizeCurrent(true);
     if (this.slots.length === 0) return;
-    this.cursor = Math.max(0, Math.min(this.slots.length - 1, this.cursor + delta));
-    if (this.candidatesOpen) this.openCandidates();
+    this.caret = Math.max(0, Math.min(this.slots.length, this.caret + delta));
+    this.cursor = this.targetIndex();
+    this.closeCandidates();
   }
 
-  private backspace(): void {
+  private backspace(restoreReading: boolean): void {
     this.closeCandidates();
     if (this.current.backspace()) return;
-    const last = this.slots.pop();
-    if (!last) return;
-    this.current = last.builder.clone();
-    this.cursor = Math.max(0, this.slots.length - 1);
+    if (this.caret <= 0) return;
+    const slot = this.slots[this.caret - 1];
+    if (!slot) return;
+    this.slots.splice(this.caret - 1, 1);
+    this.caret -= 1;
+    if (restoreReading && !slot.literal) this.current = slot.builder.clone();
+    this.cursor = this.targetIndex();
     this.convertUnlocked();
+  }
+
+  private insertLiteral(text: string): void {
+    if (!this.current.empty) this.finalizeCurrent(true);
+    this.slots.splice(this.caret, 0, {
+      builder: new SyllableBuilder(),
+      text,
+      locked: true,
+      loose: false,
+      literal: true,
+    });
+    this.caret += 1;
+    this.cursor = this.targetIndex();
+    this.convertUnlocked();
+    this.closeCandidates();
+  }
+
+  private targetIndex(): number {
+    if (this.slots.length === 0) return 0;
+    if (this.caret <= 0) return 0;
+    return Math.min(this.caret - 1, this.slots.length - 1);
   }
 
   private commitComposition(convertPending: boolean): void {
@@ -408,6 +514,7 @@ export class Composer {
   }
 
   private toggleMode(): void {
+    this.lastCommit = '';
     if (this.isComposing()) this.commitComposition(true);
     this.mode = this.mode === 'zh' ? 'en' : 'zh';
   }
@@ -427,6 +534,7 @@ export class Composer {
     this.slots = [];
     this.current.clear();
     this.cursor = 0;
+    this.caret = 0;
     this.closeCandidates();
   }
 }

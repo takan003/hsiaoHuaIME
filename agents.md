@@ -20,11 +20,13 @@
 - repo：`takan003/wanYungIME`（private）
 - 直接在這個 repo 修改，不要另開平行專案目錄
 
-目標是取代難用的 Windows 注音輸入法。目前先維護轉換引擎與本機練習場；系統層級 Windows TSF 輸入法接在同一個引擎後面。
+目標是取代難用的 Windows 注音輸入法。轉換引擎同時有 TypeScript 版與原生版；系統層級輸入法是 `native/` 裡的 Windows TSF DLL，安裝程式在 `installer/`。
 
 ## 開發
 
 - 僅在我明確要求時才 commit 或 push。
 - 引擎在 `src/engine/`，練習場在 `src/playground/`，詞庫編譯在 `scripts/build-dict.mjs`。
 - `data/vendor/mcbopomofo/` 來自小麥注音，不要刪除或改寫其授權檔。
-- 改引擎後跑 `npm test`；改練習場後要實際打開頁面試打。
+- 改 TypeScript 引擎後跑 `npm test`；改練習場後要實際打開頁面試打。
+- 改原生引擎或 TSF 後跑 `npm run build:native`，再用 `native/out/x64/wanyung_probe.exe --self-test` 確認轉換。
+- 原生詞庫由 `scripts/build-native-dict.mjs` 產生 `data/compiled/dict.bin`，安裝時要和 DLL 放在一起。

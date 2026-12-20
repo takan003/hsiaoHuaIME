@@ -14,7 +14,13 @@ const composer = new Composer(new Dictionary(data));
 function render(state: ComposerState): void {
   modeEl.textContent = state.mode === 'zh' ? '中文' : '英文';
   compositionEl.textContent = state.composition || '（尚未輸入）';
-  preeditEl.textContent = state.composition;
+  if (state.candidatesOpen && state.targetText) {
+    const chars = [...state.composition];
+    const target = [...state.targetText];
+    preeditEl.textContent = `${chars.slice(0, state.targetOffset).join('')}【${target.join('')}】${chars.slice(state.targetOffset + target.length).join('')}`;
+  } else {
+    preeditEl.textContent = state.composition;
+  }
   candidatesEl.replaceChildren();
   if (state.candidatesOpen) {
     state.candidates.slice(0, 9).forEach((candidate, index) => {
@@ -52,6 +58,7 @@ function onKey(event: KeyboardEvent, up = false): void {
     ctrl: event.ctrlKey,
     alt: event.altKey,
     meta: event.metaKey,
+    literal: event.code.startsWith('Numpad'),
   };
   const state = up ? composer.handleKeyUp(payload) : composer.handleKey(payload);
   const swallow =
