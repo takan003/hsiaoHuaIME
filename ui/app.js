@@ -365,7 +365,9 @@ document.querySelector('#phraseImport').addEventListener('click', async () => {
     document.querySelector('#phraseText').value = '';
     document.querySelector('#phraseReading').value = '';
     renderPhrases();
-    status.textContent = `已匯入 ${result.count} 個詞語`;
+    status.textContent = result.added
+      ? `已整合，新增 ${result.added} 個詞語，目前共 ${result.count} 個`
+      : `已整合，相同詞語沒有重複加入，目前共 ${result.count} 個`;
   }
   if (result?.error) status.textContent = result.error;
   fitWindow();

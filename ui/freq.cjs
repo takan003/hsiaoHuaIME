@@ -38,6 +38,15 @@ function mergePersonal(base, added) {
   return merged;
 }
 
+function mergeHigher(current, imported) {
+  const merged = new Map(current);
+  for (const [phrase, count] of imported) {
+    const previous = merged.get(phrase);
+    if (previous == null || count > previous) merged.set(phrase, count);
+  }
+  return merged;
+}
+
 function deltasFromPersonal(base, personal) {
   const added = {};
   for (const [phrase, count] of personal) {
@@ -70,6 +79,7 @@ module.exports = {
   readBaseFreq,
   normalizeAdded,
   mergePersonal,
+  mergeHigher,
   deltasFromPersonal,
   formatPersonal,
   summarizeAdded,

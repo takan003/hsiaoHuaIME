@@ -187,6 +187,40 @@ ipcMain.handle('phrases:export', async () => {
   return { ok: true, path: picked.filePath, count: Math.max(0, lines.length - 1) };
 });
 
+const IMPORT_RULES = [
+  '1. 熱鍵：匯入的檔案會取代目前的熱鍵與符號組合。',
+  '2. 詞頻：相同詞條保留數字較高的一方。',
+  '3. 自訂常用字詞：相同的去掉，新的繼續累加。',
+].join('\n');
+
+async function confirmImport(title) {
+  const confirm = await dialog.showMessageBox(win, {
+    type: 'info',
+    buttons: ['繼續匯入', '取消'],
+    defaultId: 0,
+    cancelId: 1,
+    title,
+    message: '匯入會採用整合方式',
+    detail: IMPORT_RULES,
+  });
+  return confirm.response === 0;
+}
+
+function mergePhraseLibrary(current, imported) {
+  const phrases = [];
+  const seen = new Set();
+  for (const phrase of [...(Array.isArray(current) ? current : []), ...imported]) {
+    const text = String(phrase?.text ?? '').trim();
+    const reading = String(phrase?.reading ?? '').trim().replace(/\s+/g, ' ');
+    if (!text || !reading) continue;
+    const key = `${text}\n${reading}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    phrases.push({ text, reading });
+  }
+  return phrases;
+}
+
 function parsePhraseLibrary(text) {
   const phrases = [];
   const seen = new Set();
@@ -207,6 +241,7 @@ function parsePhraseLibrary(text) {
 }
 
 ipcMain.handle('phrases:import', async () => {
+  if (!(await confirmImport('匯入自訂常用詞語庫'))) return { ok: false, canceled: true };
   const picked = await dialog.showOpenDialog(win, {
     title: '匯入自訂常用詞語庫',
     filters: [{ name: '詞語庫', extensions: ['txt'] }],
@@ -215,17 +250,11 @@ ipcMain.handle('phrases:import', async () => {
   if (picked.canceled || !picked.filePaths?.[0]) return { ok: false, canceled: true };
   const imported = parsePhraseLibrary(fs.readFileSync(picked.filePaths[0], 'utf8'));
   if (imported.length === 0) return { ok: false, error: '這個檔案沒有可用的詞語' };
-  const confirm = await dialog.showMessageBox(win, {
-    type: 'question',
-    buttons: ['匯入', '取消'],
-    defaultId: 0,
-    cancelId: 1,
-    title: '匯入自訂常用詞語庫',
-    message: '匯入後會以這份檔案取代目前的自訂常用詞語庫。',
-  });
-  if (confirm.response !== 0) return { ok: false, canceled: true };
-  writeJson('custom-phrases.json', imported);
-  return { ok: true, path: picked.filePaths[0], count: imported.length };
+  const current = readJson('custom-phrases.json', []);
+  const before = Array.isArray(current) ? current.length : 0;
+  const merged = mergePhraseLibrary(current, imported);
+  writeJson('custom-phrases.json', merged);
+  return { ok: true, path: picked.filePaths[0], added: Math.max(0, merged.length - before), count: merged.length };
 });
 
 ipcMain.handle('freq:status', () => {
@@ -251,6 +280,7 @@ ipcMain.handle('freq:export', async () => {
 ipcMain.handle('freq:import', async () => {
   const basePath = phraseOccPath();
   if (!fs.existsSync(basePath)) return { ok: false, error: '找不到小麥詞頻表' };
+  if (!(await confirmImport('匯入個人詞頻表'))) return { ok: false, canceled: true };
   const picked = await dialog.showOpenDialog(win, {
     title: '匯入個人詞頻表',
     filters: [{ name: '詞頻表', extensions: ['txt'] }],
@@ -259,16 +289,10 @@ ipcMain.handle('freq:import', async () => {
   if (picked.canceled || !picked.filePaths?.[0]) return { ok: false, canceled: true };
   const imported = freq.parsePhraseOcc(fs.readFileSync(picked.filePaths[0], 'utf8'));
   if (imported.size === 0) return { ok: false, error: '這個檔案沒有可用的詞頻' };
-  const confirm = await dialog.showMessageBox(win, {
-    type: 'question',
-    buttons: ['匯入', '取消'],
-    defaultId: 0,
-    cancelId: 1,
-    title: '匯入個人詞頻表',
-    message: '匯入後會以這份個人詞頻表取代目前這台電腦累加的次數。',
-  });
-  if (confirm.response !== 0) return { ok: false, canceled: true };
-  const added = freq.deltasFromPersonal(freq.readBaseFreq(basePath), imported);
+  const base = freq.readBaseFreq(basePath);
+  const current = freq.mergePersonal(base, loadUserFreq().added);
+  const merged = freq.mergeHigher(current, imported);
+  const added = freq.deltasFromPersonal(base, merged);
   saveUserFreq(added);
   return { ok: true, path: picked.filePaths[0], ...freq.summarizeAdded(added) };
 });
@@ -301,6 +325,7 @@ ipcMain.handle('symbol-hotkeys:export', async (_event, symbolHotkeys) => {
 });
 
 ipcMain.handle('symbol-hotkeys:import', async () => {
+  if (!(await confirmImport('匯入熱鍵與符號'))) return { ok: false, canceled: true };
   const picked = await dialog.showOpenDialog(win, {
     title: '匯入熱鍵與符號',
     filters: [{ name: '熱鍵與符號', extensions: ['json'] }],
@@ -315,15 +340,6 @@ ipcMain.handle('symbol-hotkeys:import', async () => {
   }
   const symbolHotkeys = normalizeExportedSymbolHotkeys(parsed);
   if (symbolHotkeys.length === 0) return { ok: false, error: '這個檔案沒有可用的熱鍵與符號' };
-  const confirm = await dialog.showMessageBox(win, {
-    type: 'question',
-    buttons: ['匯入', '取消'],
-    defaultId: 0,
-    cancelId: 1,
-    title: '匯入熱鍵與符號',
-    message: '匯入後會以這份檔案取代目前的熱鍵與符號組合。',
-  });
-  if (confirm.response !== 0) return { ok: false, canceled: true };
   return { ok: true, path: picked.filePaths[0], count: symbolHotkeys.length, symbolHotkeys };
 });
 
