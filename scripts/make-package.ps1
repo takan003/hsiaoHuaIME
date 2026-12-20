@@ -53,7 +53,7 @@ HsiaoHua IME $version
 
 You can also unzip HsiaoHuaIME-$version.zip and run install.bat.
 
-To uninstall, remove 小花輸入法 from Windows Settings, or run uninstall.ps1 in the install folder.
+To uninstall, open Start and choose 移除小花輸入法, remove 小花輸入法 from Windows Settings, or run uninstall.ps1 in the install folder. Uninstall asks whether to remove hotkey combinations, your phrase frequency table, and your custom phrase library.
 
 Dictionary data comes from McBopomofo. See NOTICE.md.
 "@

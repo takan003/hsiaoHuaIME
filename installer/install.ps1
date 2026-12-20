@@ -135,7 +135,7 @@ New-Item -Path $uninstallKey -Force | Out-Null
 $icon = Join-Path $dest 'ui\runtime\HsiaoHuaIME.exe'
 if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $dest 'ui\runtime\小花輸入法.exe' }
 if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $dest 'HsiaoHuaTSF.dll' }
-$uninstallCmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
+$uninstallCmd = "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
 Set-ItemProperty -Path $uninstallKey -Name DisplayName -Value '小花輸入法'
 Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '1.0.0'
 Set-ItemProperty -Path $uninstallKey -Name Publisher -Value '小花輸入法'
@@ -144,6 +144,17 @@ Set-ItemProperty -Path $uninstallKey -Name DisplayIcon -Value $icon
 Set-ItemProperty -Path $uninstallKey -Name UninstallString -Value $uninstallCmd
 Set-ItemProperty -Path $uninstallKey -Name NoModify -Value 1 -Type DWord
 Set-ItemProperty -Path $uninstallKey -Name NoRepair -Value 1 -Type DWord
+
+$startMenu = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\小花輸入法'
+New-Item -ItemType Directory -Force -Path $startMenu | Out-Null
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $startMenu '移除小花輸入法.lnk'))
+$shortcut.TargetPath = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$shortcut.Arguments = "-NoProfile -STA -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
+$shortcut.WorkingDirectory = $dest
+$shortcut.WindowStyle = 1
+$shortcut.IconLocation = $icon
+$shortcut.Description = '移除小花輸入法'
+$shortcut.Save()
 
 Register-Ime $reg64 (Join-Path $dest $dllName)
 Register-Ime $reg86 (Join-Path $dest "x86\$dllName")
