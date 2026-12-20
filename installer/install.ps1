@@ -34,6 +34,15 @@ Copy-Item (Join-Path $source64 'wanYungTSF.dll') (Join-Path $dest 'wanYungTSF.dl
 Copy-Item (Join-Path $source64 'dict.bin') (Join-Path $dest 'dict.bin') -Force
 Copy-Item (Join-Path $source86 'wanYungTSF.dll') (Join-Path $dest 'x86\wanYungTSF.dll') -Force
 Copy-Item (Join-Path $source86 'dict.bin') (Join-Path $dest 'x86\dict.bin') -Force
+$uiSource = Join-Path $root 'native\out\ui'
+if (-not (Test-Path (Join-Path $uiSource 'runtime\electron.exe'))) {
+  $uiSource = Join-Path $here 'ui'
+}
+if (Test-Path (Join-Path $uiSource 'runtime\electron.exe')) {
+  $uiDest = Join-Path $dest 'ui'
+  if (Test-Path $uiDest) { Remove-Item $uiDest -Recurse -Force }
+  Copy-Item $uiSource $uiDest -Recurse -Force
+}
 Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') (Join-Path $dest 'uninstall.ps1') -Force
 
 function Register-Ime([string]$regsvr32, [string]$dll) {
@@ -51,5 +60,5 @@ Register-Ime $reg64 (Join-Path $dest 'wanYungTSF.dll')
 Register-Ime $reg86 (Join-Path $dest 'x86\wanYungTSF.dll')
 Register-Ime $reg64 (Join-Path $dest 'wanYungTSF.dll')
 
-Write-Host "萬用注音已安裝到 $dest"
-Write-Host "請用 Win+Space 切換到「萬用注音」。"
+Write-Host "小花輸入法已安裝到 $dest"
+Write-Host "請用 Win+Space 切換到「小花輸入法」。"

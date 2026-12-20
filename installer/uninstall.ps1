@@ -28,4 +28,4 @@ if (Test-Path $dest) {
   Remove-Item $dest -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host '萬用注音已移除。若檔案仍被占用，請登出後再刪除安裝目錄。'
+Write-Host '小花輸入法已移除。若檔案仍被占用，請登出後再刪除安裝目錄。'

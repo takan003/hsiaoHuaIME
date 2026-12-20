@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'" />
+    <title>小花輸入法</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div class="window">
+      <header class="titlebar">
+        <span id="title">說明</span>
+        <button id="close" type="button" aria-label="關閉">×</button>
+      </header>
+
+      <main>
+        <section id="about" class="panel">
+          <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
+          <h1>小花輸入法</h1>
+          <p class="english">XIAO HUA IME</p>
+          <dl>
+            <div>
+              <dt>版本</dt>
+              <dd>2026.12.20 version 0.1</dd>
+            </div>
+            <div>
+              <dt>作者</dt>
+              <dd>張家誠 (Chang, Chia-Cheng)</dd>
+            </div>
+            <div>
+              <dt>網站</dt>
+              <dd><button class="link" type="button" data-url="https://github.com/takan003/">https://github.com/takan003/</button></dd>
+            </div>
+            <div>
+              <dt>贊助</dt>
+              <dd><button class="link" type="button" data-url="https://p.ecpay.com.tw/36FF207">https://p.ecpay.com.tw/36FF207</button></dd>
+            </div>
+          </dl>
+        </section>
+
+        <section id="settings" class="panel" hidden>
+          <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
+          <h1>設定</h1>
+          <p class="english">小花輸入法</p>
+          <div class="card">
+            <p class="label">鍵盤排列</p>
+            <p class="value">標準大千</p>
+          </div>
+          <p class="note">其他選項之後會加在這裡。</p>
+        </section>
+      </main>
+    </div>
+    <script src="./app.js"></script>
+  </body>
+</html>

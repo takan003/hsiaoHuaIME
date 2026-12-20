@@ -66,8 +66,9 @@ class Composer {
   void OpenPunctuation();
   void MoveCandidate(int delta);
   void MoveCursor(int delta);
-  void Backspace(bool restoreReading);
+  void Backspace();
   void InsertLiteral(const std::string& text);
+  void InsertOrCommit(const std::string& text);
   int TargetIndex() const;
   void CommitComposition(bool convertPending);
   void CommitText(const std::string& text);
@@ -86,6 +87,7 @@ class Composer {
   bool punctuationOpen_ = false;
   std::string lastCommit_;
   bool shiftArmed_ = false;
+  bool shiftHeld_ = false;
   ComposerState state_;
 };
 

@@ -50,6 +50,7 @@ export const CTRL_PUNCTUATION: Record<string, string> = {
   "'": '、',
   ';': '；',
   '/': '？',
+  l: '：',
   '1': '！',
   '[': '「',
   ']': '」',

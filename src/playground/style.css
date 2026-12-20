@@ -25,6 +25,14 @@ html, body {
   margin: 40px auto 64px;
 }
 
+.hero .logo {
+  width: 72px;
+  height: 72px;
+  display: block;
+  margin: 0 0 12px;
+  object-fit: contain;
+}
+
 .hero h1 {
   margin: 0;
   font-size: clamp(40px, 7vw, 72px);

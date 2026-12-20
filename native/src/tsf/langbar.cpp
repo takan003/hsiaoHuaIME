@@ -1,6 +1,7 @@
 #include "langbar.h"
 
 #include "guids.h"
+#include "ime_ui.h"
 #include "text_service.h"
 
 #include <ctffunc.h>
@@ -41,9 +42,9 @@ STDMETHODIMP LangBarButton::GetInfo(TF_LANGBARITEMINFO* info) {
   if (!info) return E_INVALIDARG;
   info->clsidService = CLSID_WanYungTextService;
   info->guidItem = GUID_LBI_INPUTMODE;
-  info->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY | TF_LBI_STYLE_TEXTCOLORICON;
+  info->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY;
   info->ulSort = 0;
-  wcscpy_s(info->szDescription, L"萬用注音中英");
+  wcscpy_s(info->szDescription, L"小花輸入法");
   return S_OK;
 }
 
@@ -62,20 +63,31 @@ STDMETHODIMP LangBarButton::GetTooltipString(BSTR* tooltip) {
   return *tooltip ? S_OK : E_OUTOFMEMORY;
 }
 
-STDMETHODIMP LangBarButton::OnClick(TfLBIClick, POINT, const RECT*) {
+STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT pt, const RECT*) {
+  if (click == TF_LBI_CLK_RIGHT) {
+    ShowInputModeMenu(pt);
+    return S_OK;
+  }
   if (owner_) owner_->ToggleInputMode();
   return S_OK;
 }
 
-STDMETHODIMP LangBarButton::InitMenu(ITfMenu*) { return E_NOTIMPL; }
-STDMETHODIMP LangBarButton::OnMenuSelect(UINT) { return E_NOTIMPL; }
+STDMETHODIMP LangBarButton::InitMenu(ITfMenu* menu) {
+  if (!menu) return E_INVALIDARG;
+  menu->AddMenuItem(kMenuSettings, 0, nullptr, nullptr, L"設定", 2, nullptr);
+  menu->AddMenuItem(kMenuAbout, 0, nullptr, nullptr, L"說明", 2, nullptr);
+  return S_OK;
+}
+
+STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
+  HandleInputModeMenuCommand(id);
+  return S_OK;
+}
 
 STDMETHODIMP LangBarButton::GetIcon(HICON* icon) {
   if (!icon) return E_INVALIDARG;
-  const bool english = owner_ && owner_->IsEnglishMode();
   const int size = GetSystemMetrics(SM_CXSMICON);
-  *icon = static_cast<HICON>(LoadImageW(ModuleInstance(), MAKEINTRESOURCEW(english ? IDI_MODE_EN : IDI_MODE_ZH),
-                                        IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+  *icon = static_cast<HICON>(LoadImageW(ModuleInstance(), MAKEINTRESOURCEW(IDI_BRAND), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
   return *icon ? S_OK : E_FAIL;
 }
 

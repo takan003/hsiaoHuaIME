@@ -29,9 +29,11 @@ Composer::Composer(Dictionary* dict) : dict_(dict) { Refresh(); }
 
 const ComposerState& Composer::HandleKeyUp(const KeyEvent& event) {
   lastCommit_.clear();
-  if (event.key == "Shift" && shiftArmed_) {
+  if (event.key == "Shift") {
+    const bool tapped = shiftArmed_;
     shiftArmed_ = false;
-    ToggleMode();
+    shiftHeld_ = false;
+    if (tapped) ToggleMode();
   }
   Refresh();
   return state_;
@@ -42,7 +44,10 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
   const std::string& key = event.key;
 
   if (key == "Shift") {
-    shiftArmed_ = true;
+    if (!shiftHeld_) {
+      shiftHeld_ = true;
+      shiftArmed_ = true;
+    }
     Refresh();
     return state_;
   }
@@ -57,22 +62,65 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
     std::string lookup = key;
     if (lookup.size() == 1 && lookup[0] >= 'A' && lookup[0] <= 'Z') lookup[0] = static_cast<char>(lookup[0] - 'A' + 'a');
     if (const char* punct = CtrlPunctuation(lookup)) {
-      if (IsComposing()) CommitComposition(true);
-      CommitText(punct);
+      InsertOrCommit(punct);
     }
     Refresh();
     return state_;
   }
 
   if (mode_ == "en") {
-    if (key.size() == 1) CommitText(key);
+    if (!IsComposing()) {
+      if (key.size() == 1) CommitText(key);
+      Refresh();
+      return state_;
+    }
+    if (punctuationOpen_ || candidatesOpen_) {
+      if (HandleCandidateKeys(key)) {
+        Refresh();
+        return state_;
+      }
+    }
+    if (key == "Escape") {
+      ResetComposition();
+      return state_;
+    }
+    if (key == "Backspace") {
+      Backspace();
+      Refresh();
+      return state_;
+    }
+    if (key == "Enter") {
+      CommitComposition(true);
+      Refresh();
+      return state_;
+    }
+    if (key == "ArrowDown" || key == "PageDown") {
+      OpenCandidates();
+      Refresh();
+      return state_;
+    }
+    if (key == "ArrowUp" || key == "PageUp") {
+      if (candidatesOpen_) MoveCandidate(-1);
+      Refresh();
+      return state_;
+    }
+    if (key == "ArrowLeft") {
+      MoveCursor(-1);
+      Refresh();
+      return state_;
+    }
+    if (key == "ArrowRight") {
+      MoveCursor(1);
+      Refresh();
+      return state_;
+    }
+    if (key.size() == 1) InsertLiteral(key);
     Refresh();
     return state_;
   }
 
   if (event.shift && IsAsciiLetter(key)) {
-    if (IsComposing()) CommitComposition(true);
-    CommitText(key);
+    InsertOrCommit(key);
     Refresh();
     return state_;
   }
@@ -90,7 +138,7 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
     return state_;
   }
   if (key == "Backspace") {
-    Backspace(event.shift);
+    Backspace();
     Refresh();
     return state_;
   }
@@ -145,10 +193,7 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
     }
   }
 
-  if (key.size() == 1) {
-    if (IsComposing()) InsertLiteral(key);
-    else CommitText(key);
-  }
+  if (key.size() == 1) InsertOrCommit(key);
   Refresh();
   return state_;
 }
@@ -158,7 +203,13 @@ bool Composer::Consumes(const KeyEvent& event) const {
   if (event.meta || event.alt) return false;
   if (key == "Shift") return false;
   if (event.ctrl) return CtrlPunctuation(key) != nullptr;
-  if (mode_ == "en") return false;
+  if (mode_ == "en") {
+    if (!IsComposing()) return false;
+    if (punctuationOpen_ || candidatesOpen_) return true;
+    return key == "Escape" || key == "Backspace" || key == "Enter" || key == " " || key == "ArrowDown" ||
+           key == "ArrowUp" || key == "ArrowLeft" || key == "ArrowRight" || key == "PageDown" || key == "PageUp" ||
+           key.size() == 1;
+  }
   if (event.shift && IsAsciiLetter(key)) return true;
   if (punctuationOpen_ || candidatesOpen_) return true;
   if (key == "`") return true;
@@ -176,7 +227,7 @@ void Composer::ChooseCandidate(int index) {
     punctuationOpen_ = false;
     candidatesOpen_ = false;
     candidates_.clear();
-    CommitText(chosen.text);
+    InsertOrCommit(chosen.text);
     Refresh();
     return;
   }
@@ -231,7 +282,8 @@ void Composer::ChooseCandidate(int index) {
 
 void Composer::ToggleMode() {
   lastCommit_.clear();
-  if (IsComposing()) CommitComposition(true);
+  if (!current_.Empty()) FinalizeCurrent(true);
+  CloseCandidates();
   mode_ = mode_ == "zh" ? "en" : "zh";
   Refresh();
 }
@@ -530,7 +582,6 @@ void Composer::OpenCandidates() {
 }
 
 void Composer::OpenPunctuation() {
-  if (IsComposing()) CommitComposition(true);
   punctuationOpen_ = true;
   candidatesOpen_ = true;
   candidateIndex_ = 0;
@@ -556,16 +607,19 @@ void Composer::MoveCursor(int delta) {
   CloseCandidates();
 }
 
-void Composer::Backspace(bool restoreReading) {
+void Composer::Backspace() {
   CloseCandidates();
   if (current_.Backspace()) return;
   if (caret_ <= 0) return;
-  Slot slot = slots_[static_cast<size_t>(caret_ - 1)];
   slots_.erase(slots_.begin() + (caret_ - 1));
   caret_ -= 1;
-  if (restoreReading && !slot.literal) current_ = slot.builder.Clone();
   cursor_ = TargetIndex();
   ConvertUnlocked();
+}
+
+void Composer::InsertOrCommit(const std::string& text) {
+  if (IsComposing()) InsertLiteral(text);
+  else CommitText(text);
 }
 
 void Composer::InsertLiteral(const std::string& text) {
@@ -583,8 +637,8 @@ void Composer::InsertLiteral(const std::string& text) {
 
 int Composer::TargetIndex() const {
   if (slots_.empty()) return 0;
-  if (caret_ <= 0) return 0;
-  return std::min(caret_ - 1, static_cast<int>(slots_.size()) - 1);
+  if (caret_ >= static_cast<int>(slots_.size())) return static_cast<int>(slots_.size()) - 1;
+  return caret_;
 }
 
 void Composer::CommitComposition(bool convertPending) {

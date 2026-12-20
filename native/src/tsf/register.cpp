@@ -10,7 +10,7 @@
 namespace {
 
 constexpr LANGID kLangId = 0x0404;
-constexpr wchar_t kDescription[] = L"萬用注音";
+constexpr wchar_t kDescription[] = L"小花輸入法";
 constexpr DWORD kIlotUninstall = 0x00000001;
 
 void LogLine(const std::wstring& line) {

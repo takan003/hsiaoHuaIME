@@ -46,7 +46,7 @@ class TextService : public ITfTextInputProcessorEx,
   STDMETHODIMP GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttributeInfo** info) override;
 
   void ChooseCandidate(int index);
-  void OnShiftTap();
+  void OnShiftKey(bool keyUp);
   void NoteKeyDuringShift();
   void ToggleInputMode();
   bool IsEnglishMode() const;

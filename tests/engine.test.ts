@@ -62,6 +62,7 @@ test('shift letter outputs English immediately', () => {
   const composer = new Composer(dict);
   const state = composer.handleKey({ key: 'A', shift: true });
   assert.equal(state.commit, 'A');
+  assert.equal(state.composing, false);
 });
 
 test('looks backward and forward so 常用詞語 is not 詞與', () => {
@@ -101,37 +102,83 @@ test('backspace deletes an unfinished zhuyin syllable before converted character
   assert.equal(composer.getState().composition, '');
 });
 
-test('shift backspace restores zhuyin and then deletes symbols', () => {
+test('shift backspace deletes the converted character', () => {
   const composer = new Composer(dict);
-  type(composer, ['s', 'u', '3']);
-  assert.equal(composer.getState().converted, '你');
+  type(composer, ['s', 'u', '3', 'c', 'l', '3']);
+  assert.equal(composer.getState().converted, '你好');
   composer.handleKey({ key: 'Backspace', shift: true });
-  const restored = composer.getState();
-  assert.equal(restored.converted, '');
-  assert.equal(restored.preedit, 'ㄋㄧˇ');
-  composer.handleKey({ key: 'Backspace', shift: true });
-  assert.equal(composer.getState().preedit, 'ㄋㄧˉ');
+  const state = composer.getState();
+  assert.equal(state.converted, '你');
+  assert.equal(state.preedit, '');
 });
 
-test('ctrl comma commits composition and then inserts the comma', () => {
-  const composer = new Composer(dict);
-  type(composer, ['s', 'u', '3']);
-  const state = composer.handleKey({ key: ',', ctrl: true });
-  assert.equal(state.commit, '你，');
-  assert.equal(state.composing, false);
-});
-
-test('shift mode switch does not recommit the previous text', () => {
+test('releasing shift after shift backspace keeps Chinese mode', () => {
   const composer = new Composer(dict);
   type(composer, ['s', 'u', '3']);
   composer.handleKey({ key: 'Shift', shift: true });
-  const first = composer.handleKeyUp({ key: 'Shift' });
-  assert.equal(first.commit, '你');
-  assert.equal(first.mode, 'en');
+  composer.handleKey({ key: 'Backspace', shift: true });
   composer.handleKey({ key: 'Shift', shift: true });
-  const second = composer.handleKeyUp({ key: 'Shift' });
-  assert.equal(second.mode, 'zh');
-  assert.equal(second.commit, '');
+  const state = composer.handleKeyUp({ key: 'Shift' });
+  assert.equal(state.mode, 'zh');
+  assert.equal(state.commit, '');
+  assert.equal(state.composition, '');
+});
+
+test('ctrl comma stays inside the composition', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  const marked = composer.handleKey({ key: ',', ctrl: true });
+  assert.equal(marked.commit, '');
+  assert.equal(marked.composing, true);
+  assert.equal(marked.composition, '你，');
+  type(composer, ['c', 'l', '3']);
+  assert.equal(composer.getState().composition, '你，好');
+});
+
+test('ctrl L inserts a fullwidth colon', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  const marked = composer.handleKey({ key: 'l', ctrl: true });
+  assert.equal(marked.commit, '');
+  assert.equal(marked.composing, true);
+  assert.equal(marked.composition, '你：');
+  type(composer, ['c', 'l', '3']);
+  assert.equal(composer.getState().composition, '你：好');
+  const idle = new Composer(dict);
+  const committed = idle.handleKey({ key: 'L', ctrl: true });
+  assert.equal(committed.commit, '：');
+});
+
+test('shift letter stays inside the composition', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  const mixed = composer.handleKey({ key: 'A', shift: true });
+  assert.equal(mixed.commit, '');
+  assert.equal(mixed.composition, '你A');
+  type(composer, ['c', 'l', '3']);
+  const state = composer.handleKey({ key: 'Enter' });
+  assert.equal(state.commit, '你A好');
+});
+
+test('shift mode switch keeps the composition for mixed English', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  composer.handleKey({ key: 'Shift', shift: true });
+  const english = composer.handleKeyUp({ key: 'Shift' });
+  assert.equal(english.commit, '');
+  assert.equal(english.mode, 'en');
+  assert.equal(english.composition, '你');
+  const mixed = composer.handleKey({ key: 'a' });
+  assert.equal(mixed.commit, '');
+  assert.equal(mixed.composition, '你a');
+  composer.handleKey({ key: 'Shift', shift: true });
+  const chinese = composer.handleKeyUp({ key: 'Shift' });
+  assert.equal(chinese.mode, 'zh');
+  assert.equal(chinese.commit, '');
+  assert.equal(chinese.composition, '你a');
+  type(composer, ['c', 'l', '3']);
+  const committed = composer.handleKey({ key: 'Enter' });
+  assert.equal(committed.commit, '你a好');
 });
 
 test('inserts a literal number in the middle of composition', () => {
@@ -143,9 +190,13 @@ test('inserts a literal number in the middle of composition', () => {
   assert.equal(composer.getState().composition, '你1好');
 });
 
-test('candidate state names the character being edited', () => {
+test('candidate selection uses the character after the caret', () => {
   const composer = new Composer(dict);
   type(composer, ['s', 'u', '3', 'c', 'l', '3']);
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().targetText, '好');
+  composer.handleKey({ key: 'Escape' });
+  composer.handleKey({ key: 'ArrowLeft' });
   composer.handleKey({ key: 'ArrowDown' });
   assert.equal(composer.getState().targetText, '好');
   composer.handleKey({ key: 'Escape' });

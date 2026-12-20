@@ -91,7 +91,7 @@ class DisplayAttributeInfo : public ITfDisplayAttributeInfo {
   }
   STDMETHODIMP GetDescription(BSTR* description) override {
     if (!description) return E_INVALIDARG;
-    *description = SysAllocString(selected_ ? L"萬用注音選字" : L"萬用注音組字");
+    *description = SysAllocString(selected_ ? L"小花輸入法選字" : L"小花輸入法組字");
     return *description ? S_OK : E_OUTOFMEMORY;
   }
   STDMETHODIMP GetAttributeInfo(TF_DISPLAYATTRIBUTE* attr) override {
@@ -167,7 +167,7 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HC_ACTION && g_activeService) {
     const bool keyUp = (lParam & 0x80000000) != 0;
     if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-      g_activeService->OnShiftTap();
+      g_activeService->OnShiftKey(keyUp);
     } else if (!keyUp) {
       g_activeService->NoteKeyDuringShift();
     }
@@ -386,7 +386,8 @@ void TextService::SyncConversionMode() {
     VARIANT value;
     VariantInit(&value);
     value.vt = VT_I4;
-    value.lVal = IsEnglishMode() ? 0 : TF_CONVERSIONMODE_NATIVE;
+    const bool englishIdle = IsEnglishMode() && !(composer_ && composer_->State().composing);
+    value.lVal = englishIdle ? 0 : TF_CONVERSIONMODE_NATIVE;
     compartment->SetValue(clientId_, &value);
     compartment->Release();
   }
@@ -469,18 +470,21 @@ bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, b
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) {
   if (!eaten) return E_INVALIDARG;
   if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-    shiftDown_ = true;
-    otherKeyDuringShift_ = false;
+    if (!shiftDown_) {
+      shiftDown_ = true;
+      otherKeyDuringShift_ = false;
+    }
     *eaten = FALSE;
     return S_OK;
   }
-  if (shiftDown_) otherKeyDuringShift_ = true;
+  if (shiftDown_ || (GetKeyState(VK_SHIFT) & 0x8000) != 0) otherKeyDuringShift_ = true;
   *eaten = HandleKey(context, wParam, lParam, false, false) ? TRUE : FALSE;
   return S_OK;
 }
 
 STDMETHODIMP TextService::OnKeyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) {
   if (!eaten) return E_INVALIDARG;
+  if (wParam != VK_SHIFT && wParam != VK_LSHIFT && wParam != VK_RSHIFT) NoteKeyDuringShift();
   *eaten = HandleKey(context, wParam, lParam, false, true) ? TRUE : FALSE;
   return S_OK;
 }
@@ -517,20 +521,22 @@ void TextService::ToggleInputMode() {
   RefreshLangBar();
 }
 
-void TextService::OnShiftTap() {
-  // The keyboard hook calls this for every Shift transition. Track press/release here
-  // because Shift itself is not eaten by the text service.
-  const bool down = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
-  if (down) {
+void TextService::OnShiftKey(bool keyUp) {
+  // Shift is not eaten, so the thread hook tracks the real press and release.
+  // A repeated Shift key-down must not forget that another key was already pressed.
+  if (!keyUp) {
     if (!shiftDown_) {
       shiftDown_ = true;
       otherKeyDuringShift_ = false;
     }
     return;
   }
+  if ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0 || (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0) return;
   if (!shiftDown_) return;
+  const bool chorded = otherKeyDuringShift_;
   shiftDown_ = false;
-  if (otherKeyDuringShift_ || !composer_ || !focusContext_) return;
+  otherKeyDuringShift_ = false;
+  if (chorded || !composer_ || !focusContext_) return;
   ToggleInputMode();
 }
 

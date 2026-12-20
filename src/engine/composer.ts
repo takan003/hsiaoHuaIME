@@ -25,6 +25,7 @@ export class Composer {
   private punctuationOpen = false;
   private lastCommit = '';
   private shiftArmed = false;
+  private shiftHeld = false;
 
   constructor(dict: Dictionary) {
     this.dict = dict;
@@ -65,9 +66,11 @@ export class Composer {
 
   handleKeyUp(event: KeyEventLike): ComposerState {
     this.lastCommit = '';
-    if (event.key === 'Shift' && this.shiftArmed) {
+    if (event.key === 'Shift') {
+      const tapped = this.shiftArmed;
       this.shiftArmed = false;
-      this.toggleMode();
+      this.shiftHeld = false;
+      if (tapped) this.toggleMode();
     }
     return this.getState();
   }
@@ -81,30 +84,65 @@ export class Composer {
     const meta = Boolean(event.meta);
 
     if (key === 'Shift') {
-      this.shiftArmed = true;
+      if (!this.shiftHeld) {
+        this.shiftHeld = true;
+        this.shiftArmed = true;
+      }
       return this.getState();
     }
-    if (key !== 'Shift') this.shiftArmed = false;
+    this.shiftArmed = false;
 
     if (meta || alt) return this.getState();
 
     if (ctrl) {
       const punct = CTRL_PUNCTUATION[key] ?? CTRL_PUNCTUATION[key.toLowerCase()];
-      if (punct) {
-        if (this.isComposing()) this.commitComposition(true);
-        this.commitText(punct);
-      }
+      if (punct) this.insertOrCommit(punct);
       return this.getState();
     }
 
     if (this.mode === 'en') {
-      if (key.length === 1) this.commitText(key);
+      if (!this.isComposing()) {
+        if (key.length === 1) this.commitText(key);
+        return this.getState();
+      }
+      if (this.punctuationOpen || this.candidatesOpen) {
+        const consumed = this.handleCandidateKeys(key);
+        if (consumed) return this.getState();
+      }
+      if (key === 'Escape') {
+        this.resetComposition();
+        return this.getState();
+      }
+      if (key === 'Backspace') {
+        this.backspace();
+        return this.getState();
+      }
+      if (key === 'Enter') {
+        this.commitComposition(true);
+        return this.getState();
+      }
+      if (key === 'ArrowDown' || key === 'PageDown') {
+        this.openCandidates();
+        return this.getState();
+      }
+      if (key === 'ArrowUp' || key === 'PageUp') {
+        if (this.candidatesOpen) this.moveCandidate(-1);
+        return this.getState();
+      }
+      if (key === 'ArrowLeft') {
+        this.moveCursor(-1);
+        return this.getState();
+      }
+      if (key === 'ArrowRight') {
+        this.moveCursor(1);
+        return this.getState();
+      }
+      if (key.length === 1) this.insertLiteral(key);
       return this.getState();
     }
 
     if (shift && key.length === 1 && /[A-Za-z]/.test(key)) {
-      if (this.isComposing()) this.commitComposition(true);
-      this.commitText(key.length === 1 ? key : key);
+      this.insertOrCommit(key);
       return this.getState();
     }
 
@@ -118,7 +156,7 @@ export class Composer {
       return this.getState();
     }
     if (key === 'Backspace') {
-      this.backspace(shift);
+      this.backspace();
       return this.getState();
     }
     if (key === 'Enter') {
@@ -160,10 +198,7 @@ export class Composer {
       return this.getState();
     }
 
-    if (key.length === 1) {
-      if (this.isComposing()) this.insertLiteral(key);
-      else this.commitText(key);
-    }
+    if (key.length === 1) this.insertOrCommit(key);
     return this.getState();
   }
 
@@ -174,7 +209,7 @@ export class Composer {
       this.punctuationOpen = false;
       this.candidatesOpen = false;
       this.candidates = [];
-      this.commitText(chosen.text);
+      this.insertOrCommit(chosen.text);
       return;
     }
 
@@ -443,7 +478,6 @@ export class Composer {
   }
 
   private openPunctuation(): void {
-    if (this.isComposing()) this.commitComposition(true);
     this.punctuationOpen = true;
     this.candidatesOpen = true;
     this.candidateIndex = 0;
@@ -468,7 +502,7 @@ export class Composer {
     this.closeCandidates();
   }
 
-  private backspace(restoreReading: boolean): void {
+  private backspace(): void {
     this.closeCandidates();
     if (this.current.backspace()) return;
     if (this.caret <= 0) return;
@@ -476,9 +510,13 @@ export class Composer {
     if (!slot) return;
     this.slots.splice(this.caret - 1, 1);
     this.caret -= 1;
-    if (restoreReading && !slot.literal) this.current = slot.builder.clone();
     this.cursor = this.targetIndex();
     this.convertUnlocked();
+  }
+
+  private insertOrCommit(text: string): void {
+    if (this.isComposing()) this.insertLiteral(text);
+    else this.commitText(text);
   }
 
   private insertLiteral(text: string): void {
@@ -498,8 +536,8 @@ export class Composer {
 
   private targetIndex(): number {
     if (this.slots.length === 0) return 0;
-    if (this.caret <= 0) return 0;
-    return Math.min(this.caret - 1, this.slots.length - 1);
+    if (this.caret >= this.slots.length) return this.slots.length - 1;
+    return this.caret;
   }
 
   private commitComposition(convertPending: boolean): void {
@@ -515,7 +553,8 @@ export class Composer {
 
   private toggleMode(): void {
     this.lastCommit = '';
-    if (this.isComposing()) this.commitComposition(true);
+    if (!this.current.empty) this.finalizeCurrent(true);
+    this.closeCandidates();
     this.mode = this.mode === 'zh' ? 'en' : 'zh';
   }
 

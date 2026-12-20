@@ -34,6 +34,7 @@ $tsf = @(
   'native\src\tsf\text_service.cpp',
   'native\src\tsf\candidate_window.cpp',
   'native\src\tsf\langbar.cpp',
+  'native\src\tsf\ime_ui.cpp',
   'native\src\tsf\guids.cpp'
 )
 
@@ -54,7 +55,7 @@ function Invoke-Build([string]$vcvars, [string]$arch) {
   $probeCmd = "call `"$vcvars`" && cl $common /Fe:`"$exe`" `"$probe`" $engineList"
   $res = Join-Path $out 'wanyung.res'
   $rc = Join-Path $root 'native\resources\wanyung.rc'
-  $dllCmd = "call `"$vcvars`" && rc /nologo /fo `"$res`" `"$rc`" && cl $common /LD /Fe:`"$dll`" $engineList $tsfList `"$res`" /link /DEF:`"$def`" ole32.lib oleaut32.lib uuid.lib user32.lib gdi32.lib advapi32.lib"
+  $dllCmd = "call `"$vcvars`" && rc /nologo /fo `"$res`" `"$rc`" && cl $common /LD /Fe:`"$dll`" $engineList $tsfList `"$res`" /link /DEF:`"$def`" ole32.lib oleaut32.lib uuid.lib user32.lib gdi32.lib advapi32.lib shell32.lib"
 
   cmd.exe /c $probeCmd
   if ($LASTEXITCODE -ne 0) { throw "probe build failed for $arch" }
@@ -65,6 +66,8 @@ function Invoke-Build([string]$vcvars, [string]$arch) {
 
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'native\resources\make-icons.ps1')
 if ($LASTEXITCODE -ne 0) { throw 'icon generation failed' }
+powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'scripts\stage-ui.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'ui staging failed' }
 
 Invoke-Build $vcvars64 'x64'
 Invoke-Build $vcvars32 'x86'

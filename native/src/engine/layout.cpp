@@ -23,7 +23,7 @@ const std::unordered_map<std::string, const char*> kDaqian = {
 
 const std::unordered_map<std::string, const char*> kCtrl = {
     {",", "，"}, {".", "。"}, {"'", "、"}, {";", "；"}, {"/", "？"},
-    {"1", "！"}, {"[", "「"}, {"]", "」"},
+    {"l", "："}, {"1", "！"}, {"[", "「"}, {"]", "」"},
 };
 
 }  // namespace
@@ -35,7 +35,7 @@ const char* MapDaqian(const std::string& key) {
 }
 
 const char* CtrlPunctuation(const std::string& key) {
-  const auto found = kCtrl.find(key);
+  const auto found = kCtrl.find(LowerAscii(key));
   return found == kCtrl.end() ? nullptr : found->second;
 }
 

@@ -40,7 +40,7 @@ CandidateWindow::~CandidateWindow() {
 void CandidateWindow::EnsureWindow() {
   if (hwnd_) return;
   RegisterCandidateClass();
-  hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, kClassName, L"萬用注音",
+  hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, kClassName, L"小花輸入法",
                           WS_POPUP | WS_BORDER, 0, 0, kWidth, kRowHeight, nullptr, nullptr, ModuleInstance(), this);
 }
 
@@ -83,8 +83,7 @@ void CandidateWindow::Show(const ComposerState& state, const RECT& anchor) {
   state_ = state;
   modeOnly_ = false;
   const int rows = std::max(1, std::min(9, static_cast<int>(state.candidates.size())));
-  const int header = state.targetText.empty() ? 0 : kRowHeight;
-  const int height = kPadding * 2 + header + rows * kRowHeight;
+  const int height = kPadding * 2 + rows * kRowHeight;
   const POINT origin = PlaceCandidateWindow(anchor, kWidth, height);
   SetWindowPos(hwnd_, HWND_TOPMOST, origin.x, origin.y, kWidth, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
   InvalidateRect(hwnd_, nullptr, TRUE);
@@ -120,15 +119,9 @@ void CandidateWindow::Paint(HDC hdc) {
     const wchar_t* label = state_.mode == "en" ? L"英文" : L"中文";
     DrawTextW(hdc, label, -1, &client, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
   } else {
-    const int header = state_.targetText.empty() ? 0 : kRowHeight;
-    if (header) {
-      RECT title {kPadding, kPadding, client.right - kPadding, kPadding + kRowHeight};
-      const std::wstring label = L"正在選：" + Utf8ToWide(state_.targetText);
-      DrawTextW(hdc, label.c_str(), -1, &title, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-    }
     const int count = std::min(9, static_cast<int>(state_.candidates.size()));
     for (int i = 0; i < count; ++i) {
-      RECT row {kPadding, kPadding + header + i * kRowHeight, client.right - kPadding, kPadding + header + (i + 1) * kRowHeight};
+      RECT row {kPadding, kPadding + i * kRowHeight, client.right - kPadding, kPadding + (i + 1) * kRowHeight};
       if (i == state_.candidateIndex) {
         HBRUSH brush = CreateSolidBrush(RGB(232, 240, 254));
         FillRect(hdc, &row, brush);
@@ -145,8 +138,7 @@ void CandidateWindow::Paint(HDC hdc) {
 
 void CandidateWindow::OnClick(int x, int y) {
   if (modeOnly_) return;
-  const int header = state_.targetText.empty() ? 0 : kRowHeight;
-  const int index = (y - kPadding - header) / kRowHeight;
+  const int index = (y - kPadding) / kRowHeight;
   if (index >= 0 && index < std::min(9, static_cast<int>(state_.candidates.size()))) {
     owner_->ChooseCandidate(index);
   }

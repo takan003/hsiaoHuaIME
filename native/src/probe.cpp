@@ -97,12 +97,28 @@ int wmain(int argc, wchar_t** argv) {
     }
     {
       wanyung::Composer composer(&dict);
-      TypeKeys(composer, {"s", "u", "3"});
+      TypeKeys(composer, {"s", "u", "3", "c", "l", "3"});
       wanyung::KeyEvent restore;
       restore.key = "Backspace";
       restore.shift = true;
       composer.HandleKey(restore);
-      if (composer.State().preedit != "ㄋㄧˇ") failures += Fail("shift backspace", composer.State().preedit, "ㄋㄧˇ");
+      if (composer.State().converted != "你" || !composer.State().preedit.empty()) {
+        failures += Fail("shift backspace", composer.State().composition, "你");
+      }
+    }
+    {
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"s", "u", "3"});
+      composer.HandleKey(wanyung::KeyEvent{"Shift", true});
+      wanyung::KeyEvent restore;
+      restore.key = "Backspace";
+      restore.shift = true;
+      composer.HandleKey(restore);
+      composer.HandleKey(wanyung::KeyEvent{"Shift", true});
+      const auto& released = composer.HandleKeyUp(wanyung::KeyEvent{"Shift"});
+      if (released.mode != "zh" || !released.commit.empty() || !released.composition.empty()) {
+        failures += Fail("shift backspace release", released.composition, "");
+      }
     }
     {
       wanyung::Composer composer(&dict);
@@ -110,18 +126,35 @@ int wmain(int argc, wchar_t** argv) {
       wanyung::KeyEvent comma;
       comma.key = ",";
       comma.ctrl = true;
-      const auto committed = composer.HandleKey(comma).commit;
-      if (committed != "你，") failures += Fail("ctrl comma", committed, "你，");
+      const auto& marked = composer.HandleKey(comma);
+      if (!marked.commit.empty() || marked.composition != "你，") {
+        failures += Fail("ctrl comma", marked.composition, "你，");
+      }
+    }
+    {
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"s", "u", "3"});
+      wanyung::KeyEvent colon;
+      colon.key = "l";
+      colon.ctrl = true;
+      const auto& marked = composer.HandleKey(colon);
+      if (!marked.commit.empty() || marked.composition != "你：") {
+        failures += Fail("ctrl L", marked.composition, "你：");
+      }
     }
     {
       wanyung::Composer composer(&dict);
       TypeKeys(composer, {"s", "u", "3"});
       composer.HandleKey(wanyung::KeyEvent{"Shift", true});
-      const auto first = composer.HandleKeyUp(wanyung::KeyEvent{"Shift"}).commit;
+      const auto english = composer.HandleKeyUp(wanyung::KeyEvent{"Shift"});
+      const auto mixed = composer.HandleKey(wanyung::KeyEvent{"a"});
       composer.HandleKey(wanyung::KeyEvent{"Shift", true});
-      const auto second = composer.HandleKeyUp(wanyung::KeyEvent{"Shift"});
-      if (first != "你" || !second.commit.empty() || second.mode != "zh") {
-        failures += Fail("shift recommit", second.commit, "");
+      const auto chinese = composer.HandleKeyUp(wanyung::KeyEvent{"Shift"});
+      TypeKeys(composer, {"c", "l", "3"});
+      const auto committed = composer.HandleKey(wanyung::KeyEvent{"Enter"}).commit;
+      if (!english.commit.empty() || english.mode != "en" || english.composition != "你" || mixed.composition != "你a" ||
+          chinese.mode != "zh" || !chinese.commit.empty() || chinese.composition != "你a" || committed != "你a好") {
+        failures += Fail("shift mixed english", committed, "你a好");
       }
     }
     if (failures == 0) std::cout << "native self-test passed\n";

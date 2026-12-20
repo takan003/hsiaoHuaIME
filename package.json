@@ -2,7 +2,7 @@
   "name": "wanyung-ime",
   "version": "0.1.0",
   "private": true,
-  "description": "萬用注音 wanYung IME",
+  "description": "小花輸入法",
   "type": "module",
   "scripts": {
     "build:dict": "node scripts/build-dict.mjs",
@@ -17,6 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
+    "electron": "^45.8.2",
     "typescript": "^5.9.3"
   }
 }

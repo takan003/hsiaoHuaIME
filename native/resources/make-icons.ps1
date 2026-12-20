@@ -88,17 +88,14 @@ function Draw-CenteredGlyph($graphics, [int]$size, [string]$glyph, [System.Drawi
   $format.Dispose()
 }
 
+$logoPath = Join-Path $outDir 'logo-flower.png'
+if (-not (Test-Path $logoPath)) { throw "找不到 logo：$logoPath" }
+$logo = [System.Drawing.Image]::FromFile($logoPath)
 $brand = New-IconImages {
   param($graphics, $size)
-  $inset = $(if ($size -le 20) { 0 } else { [Math]::Max(1, [int]($size * 0.06)) })
-  $box = New-Object System.Drawing.Rectangle $inset, $inset, ($size - 2 * $inset - 1), ($size - 2 * $inset - 1)
-  $fill = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
-  $graphics.FillRectangle($fill, $box)
-  $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::FromArgb(128, 0, 0, 0)), 1
-  $graphics.DrawRectangle($pen, $box)
-    Draw-CenteredGlyph $graphics $size '萬' ([System.Drawing.Color]::Black) 0.72
-  $fill.Dispose()
-  $pen.Dispose()
+  $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+  $graphics.DrawImage($logo, 0, 0, $size, $size)
 }
 
 function New-ModeIcon([string]$glyph) {
@@ -120,4 +117,5 @@ function New-ModeIcon([string]$glyph) {
 Write-Ico (Join-Path $outDir 'brand.ico') $brand
 Write-Ico (Join-Path $outDir 'mode-zh.ico') (New-ModeIcon '中')
 Write-Ico (Join-Path $outDir 'mode-en.ico') (New-ModeIcon '英')
+$logo.Dispose()
 Write-Host "icons ready: $outDir"

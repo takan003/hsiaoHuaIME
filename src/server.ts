@@ -43,6 +43,6 @@ const server = createServer((req, res) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`萬用注音練習場： http://127.0.0.1:${port}`);
+  console.log(`小花輸入法練習場： http://127.0.0.1:${port}`);
   console.log(`playground root: ${playground}`);
 });
