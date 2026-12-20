@@ -1,8 +1,62 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const fs = require('fs');
 const path = require('path');
+const freq = require('./freq.cjs');
+const reading = require('./reading.cjs');
+
+function dataDir() {
+  const base = process.env.LOCALAPPDATA || app.getPath('appData');
+  const dir = path.join(base, 'HsiaoHuaIME');
+  const legacy = path.join(base, 'wanYung');
+  fs.mkdirSync(dir, { recursive: true });
+  for (const name of ['settings.json', 'custom-phrases.json', 'habits.json', 'user-freq.json']) {
+    const dest = path.join(dir, name);
+    const src = path.join(legacy, name);
+    if (!fs.existsSync(dest) && fs.existsSync(src)) fs.copyFileSync(src, dest);
+  }
+  return dir;
+}
+
+function readJson(name, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dataDir(), name), 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(name, value) {
+  fs.writeFileSync(path.join(dataDir(), name), JSON.stringify(value, null, 2));
+}
+
+function phraseOccPath() {
+  const staged = path.join(__dirname, 'phrase.occ');
+  if (fs.existsSync(staged)) return staged;
+  return path.join(__dirname, '..', 'data', 'vendor', 'mcbopomofo', 'phrase.occ');
+}
+
+function loadUserFreq() {
+  const stored = readJson('user-freq.json', null);
+  if (!stored) {
+    const created = { source: 'McBopomofo phrase.occ', added: {} };
+    writeJson('user-freq.json', created);
+    return created;
+  }
+  return {
+    source: 'McBopomofo phrase.occ',
+    added: freq.normalizeAdded(stored.added),
+  };
+}
+
+function saveUserFreq(added) {
+  writeJson('user-freq.json', {
+    source: 'McBopomofo phrase.occ',
+    added: freq.normalizeAdded(added),
+  });
+}
 
 const allowed = new Set([
-  'https://github.com/takan003/',
+  'https://github.com/takan003/hsiaoHuaIME',
   'https://p.ecpay.com.tw/36FF207',
 ]);
 
@@ -33,6 +87,8 @@ function showPage(page) {
     frame: false,
     center: true,
     show: false,
+    title: '小花輸入法',
+    icon: path.join(__dirname, 'logo-flower.ico'),
     backgroundColor: '#f4efe4',
     autoHideMenuBar: true,
     webPreferences: {
@@ -61,8 +117,9 @@ if (!locked) {
     showPage(pageFromArgv(argv));
   });
 
+  app.setName('小花輸入法');
+  app.setAppUserModelId('HsiaoHua.IME');
   app.whenReady().then(() => {
-    app.setAppUserModelId('wanYung.IME');
     showPage(pageFromArgv(process.argv));
   });
 }
@@ -81,6 +138,139 @@ ipcMain.on('fit', (_event, size) => {
 
 ipcMain.on('open', (_event, url) => {
   if (allowed.has(url)) shell.openExternal(url);
+});
+
+ipcMain.handle('settings:load', () => readJson('settings.json', {
+  layout: 'daqian',
+  emoji: true,
+  rareChars: true,
+  candidateHabit: false,
+  association: 'forward',
+  associationHabit: false,
+  customHabit: false,
+  phraseCandidates: true,
+  mcbWeight: 40,
+  mineWeight: 60,
+  symbolTable: 'win10',
+}));
+
+ipcMain.handle('settings:save', (_event, settings) => {
+  writeJson('settings.json', settings);
+  return true;
+});
+
+ipcMain.handle('phrases:load', () => readJson('custom-phrases.json', []));
+
+ipcMain.handle('phrases:save', (_event, phrases) => {
+  writeJson('custom-phrases.json', phrases);
+  return true;
+});
+
+ipcMain.handle('phrases:guess', (_event, text) => reading.guessReading(text));
+
+ipcMain.handle('phrases:export', async () => {
+  const phrases = readJson('custom-phrases.json', []);
+  const picked = await dialog.showSaveDialog(win, {
+    title: '匯出自訂常用詞語庫',
+    defaultPath: '小花輸入法-自訂常用詞語庫.txt',
+    filters: [{ name: '詞語庫', extensions: ['txt'] }],
+  });
+  if (picked.canceled || !picked.filePath) return { ok: false, canceled: true };
+  const lines = ['# 小花輸入法自訂常用詞語庫'];
+  for (const phrase of Array.isArray(phrases) ? phrases : []) {
+    const text = String(phrase?.text ?? '').trim();
+    const readingText = String(phrase?.reading ?? '').trim();
+    if (!text || !readingText) continue;
+    lines.push(`${text} ${readingText}`);
+  }
+  fs.writeFileSync(picked.filePath, `${lines.join('\n')}\n`, 'utf8');
+  return { ok: true, path: picked.filePath, count: Math.max(0, lines.length - 1) };
+});
+
+function parsePhraseLibrary(text) {
+  const phrases = [];
+  const seen = new Set();
+  for (const raw of String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#')) continue;
+    const split = line.search(/\s/);
+    if (split <= 0) continue;
+    const phraseText = line.slice(0, split).trim();
+    const readingText = line.slice(split).trim().replace(/\s+/g, ' ');
+    if (!phraseText || !readingText) continue;
+    const key = `${phraseText}\n${readingText}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    phrases.push({ text: phraseText, reading: readingText });
+  }
+  return phrases;
+}
+
+ipcMain.handle('phrases:import', async () => {
+  const picked = await dialog.showOpenDialog(win, {
+    title: '匯入自訂常用詞語庫',
+    filters: [{ name: '詞語庫', extensions: ['txt'] }],
+    properties: ['openFile'],
+  });
+  if (picked.canceled || !picked.filePaths?.[0]) return { ok: false, canceled: true };
+  const imported = parsePhraseLibrary(fs.readFileSync(picked.filePaths[0], 'utf8'));
+  if (imported.length === 0) return { ok: false, error: '這個檔案沒有可用的詞語' };
+  const confirm = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons: ['匯入', '取消'],
+    defaultId: 0,
+    cancelId: 1,
+    title: '匯入自訂常用詞語庫',
+    message: '匯入後會以這份檔案取代目前的自訂常用詞語庫。',
+  });
+  if (confirm.response !== 0) return { ok: false, canceled: true };
+  writeJson('custom-phrases.json', imported);
+  return { ok: true, path: picked.filePaths[0], count: imported.length };
+});
+
+ipcMain.handle('freq:status', () => {
+  const stored = loadUserFreq();
+  return freq.summarizeAdded(stored.added);
+});
+
+ipcMain.handle('freq:export', async () => {
+  const basePath = phraseOccPath();
+  if (!fs.existsSync(basePath)) return { ok: false, error: '找不到小麥詞頻表' };
+  const picked = await dialog.showSaveDialog(win, {
+    title: '匯出個人詞頻表',
+    defaultPath: '小花輸入法-個人詞頻.txt',
+    filters: [{ name: '詞頻表', extensions: ['txt'] }],
+  });
+  if (picked.canceled || !picked.filePath) return { ok: false, canceled: true };
+  const stored = loadUserFreq();
+  const merged = freq.mergePersonal(freq.readBaseFreq(basePath), stored.added);
+  fs.writeFileSync(picked.filePath, freq.formatPersonal(merged), 'utf8');
+  return { ok: true, path: picked.filePath, ...freq.summarizeAdded(stored.added) };
+});
+
+ipcMain.handle('freq:import', async () => {
+  const basePath = phraseOccPath();
+  if (!fs.existsSync(basePath)) return { ok: false, error: '找不到小麥詞頻表' };
+  const picked = await dialog.showOpenDialog(win, {
+    title: '匯入個人詞頻表',
+    filters: [{ name: '詞頻表', extensions: ['txt'] }],
+    properties: ['openFile'],
+  });
+  if (picked.canceled || !picked.filePaths?.[0]) return { ok: false, canceled: true };
+  const imported = freq.parsePhraseOcc(fs.readFileSync(picked.filePaths[0], 'utf8'));
+  if (imported.size === 0) return { ok: false, error: '這個檔案沒有可用的詞頻' };
+  const confirm = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons: ['匯入', '取消'],
+    defaultId: 0,
+    cancelId: 1,
+    title: '匯入個人詞頻表',
+    message: '匯入後會以這份個人詞頻表取代目前這台電腦累加的次數。',
+  });
+  if (confirm.response !== 0) return { ok: false, canceled: true };
+  const added = freq.deltasFromPersonal(freq.readBaseFreq(basePath), imported);
+  saveUserFreq(added);
+  return { ok: true, path: picked.filePaths[0], ...freq.summarizeAdded(added) };
 });
 
 app.on('window-all-closed', () => app.quit());

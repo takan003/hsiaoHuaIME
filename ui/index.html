@@ -17,11 +17,11 @@
         <section id="about" class="panel">
           <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
           <h1>小花輸入法</h1>
-          <p class="english">XIAO HUA IME</p>
+          <p class="english">HSIAO HUA IME</p>
           <dl>
             <div>
               <dt>版本</dt>
-              <dd>2026.12.20 version 0.1</dd>
+              <dd>2026.12.20 version 1.0</dd>
             </div>
             <div>
               <dt>作者</dt>
@@ -29,7 +29,7 @@
             </div>
             <div>
               <dt>網站</dt>
-              <dd><button class="link" type="button" data-url="https://github.com/takan003/">https://github.com/takan003/</button></dd>
+              <dd><button class="link" type="button" data-url="https://github.com/takan003/hsiaoHuaIME">https://github.com/takan003/hsiaoHuaIME</button></dd>
             </div>
             <div>
               <dt>贊助</dt>
@@ -38,15 +38,144 @@
           </dl>
         </section>
 
-        <section id="settings" class="panel" hidden>
-          <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
+        <section id="settings" class="panel settings" hidden>
           <h1>設定</h1>
           <p class="english">小花輸入法</p>
-          <div class="card">
-            <p class="label">鍵盤排列</p>
-            <p class="value">標準大千</p>
+          <div class="tabs" role="tablist">
+            <button type="button" class="tab active" data-tab="about" role="tab" aria-selected="true">說明</button>
+            <button type="button" class="tab" data-tab="keyboard" role="tab" aria-selected="false">鍵盤</button>
+            <button type="button" class="tab" data-tab="hotkeys" role="tab" aria-selected="false">熱鍵/符號</button>
+            <button type="button" class="tab" data-tab="candidates" role="tab" aria-selected="false">候選字</button>
+            <button type="button" class="tab" data-tab="phrases" role="tab" aria-selected="false">詞語</button>
           </div>
-          <p class="note">其他選項之後會加在這裡。</p>
+
+          <div class="tab-panel about-embed" data-panel="about">
+            <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
+            <h1>小花輸入法</h1>
+            <p class="english">HSIAO HUA IME</p>
+            <dl>
+              <div>
+                <dt>版本</dt>
+                <dd>2026.12.20 version 1.0</dd>
+              </div>
+              <div>
+                <dt>作者</dt>
+                <dd>張家誠 (Chang, Chia-Cheng)</dd>
+              </div>
+              <div>
+                <dt>網站</dt>
+                <dd><button class="link" type="button" data-url="https://github.com/takan003/hsiaoHuaIME">https://github.com/takan003/hsiaoHuaIME</button></dd>
+              </div>
+              <div>
+                <dt>贊助</dt>
+                <dd><button class="link" type="button" data-url="https://p.ecpay.com.tw/36FF207">https://p.ecpay.com.tw/36FF207</button></dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="tab-panel" data-panel="keyboard" hidden>
+            <div class="card">
+              <p class="label">慣用鍵盤</p>
+              <select id="layout">
+                <option value="daqian">大千</option>
+                <option value="eten">倚天</option>
+                <option value="hsu">許氏</option>
+                <option value="jingye">精業</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="hotkeys" hidden>
+            <div class="card">
+              <p class="label">符號</p>
+              <p class="note">各種符號可以在熱鍵自訂，或者使用致敬版的符號表</p>
+              <label class="check"><input type="radio" name="symbolTable" value="win10" /> Windows 10 以前的標點符號小鍵盤</label>
+              <label class="check"><input type="radio" name="symbolTable" value="win11" /> Windows 11 的標點符號表</label>
+              <p class="note">以固定的 Alt + Ctrl + , 呼叫指定的符號表。</p>
+            </div>
+            <div class="card">
+              <p class="label">熱鍵-符號與熱鍵</p>
+              <p class="note">熱鍵和對應的符號都可以修改。預設是常用符號，也可以自行新增。格式是熱鍵：符號。</p>
+              <ul class="symbol-hotkeys" id="symbolHotkeyList"></ul>
+              <div class="freq-actions">
+                <button id="symbolHotkeyAdd" type="button">新增</button>
+                <button id="symbolHotkeyReset" type="button">恢復預設</button>
+              </div>
+              <p id="symbolHotkeyStatus" class="note"></p>
+            </div>
+            <div class="card">
+              <p class="label">熱鍵-界面操作</p>
+              <p class="note">這裡只改熱鍵。點一下熱鍵，再按下新的組合。Esc 取消。不適合自訂的按鍵維持固定。</p>
+              <ul class="hotkeys" id="hotkeyList"></ul>
+              <ul class="hotkeys">
+                <li><span>↑ ↓</span><span>同一頁選字</span></li>
+                <li><span>← →</span><span>上一頁、下一頁</span></li>
+                <li><span>空白鍵、PageDown</span><span>下一頁</span></li>
+                <li><span>PageUp</span><span>上一頁</span></li>
+                <li><span>1–9</span><span>選擇候選字</span></li>
+                <li><span>Enter</span><span>確認目前候選字</span></li>
+                <li><span>Esc</span><span>關閉候選字</span></li>
+                <li><span>Backspace</span><span>刪除前一個字</span></li>
+              </ul>
+              <div class="freq-actions">
+                <button id="hotkeyReset" type="button">恢復預設熱鍵</button>
+              </div>
+              <p id="hotkeyStatus" class="note"></p>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="candidates" hidden>
+            <div class="card">
+              <p class="label">候選字</p>
+              <label class="check"><input id="emoji" type="checkbox" /> 啟用 emoji</label>
+              <label class="check"><input id="rareChars" type="checkbox" /> 啟用生難字</label>
+            </div>
+            <div class="card">
+              <p class="label">候選字習慣</p>
+              <label class="check"><input id="candidateHabit" type="checkbox" /> 啟用慣用往前排序</label>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="phrases" hidden>
+            <div class="card">
+              <p class="label">常用詞語關聯習慣</p>
+              <select id="association">
+                <option value="off">關閉</option>
+                <option value="forward">優先前文關聯</option>
+                <option value="backward">優先後文關聯</option>
+                <option value="forward-then-backward">先前文關聯再後文關聯</option>
+                <option value="backward-then-forward">先後文關聯再前文關聯</option>
+              </select>
+              <label class="check"><input id="associationHabit" type="checkbox" /> 慣用：依使用次數優先</label>
+              <label class="check"><input id="phraseCandidates" type="checkbox" /> 常用、關聯詞語顯示於候選字選單</label>
+            </div>
+            <div class="card">
+              <p class="label">我的詞頻表</p>
+              <p class="note">選單順序依小麥詞頻表與我的詞頻表加權合計。我的詞頻表以小麥詞頻為底，送出後累加。匯出後可拿到另一台常用電腦匯入。</p>
+              <label class="weight">小麥詞頻表權重 <input id="mcbWeight" type="number" min="0" max="100" step="1" /></label>
+              <label class="weight">我的詞頻表權重 <input id="mineWeight" type="number" min="0" max="100" step="1" /></label>
+              <p id="freqStatus" class="note">尚未累加</p>
+              <div class="freq-actions">
+                <button id="freqExport" type="button">匯出</button>
+                <button id="freqImport" type="button">匯入</button>
+              </div>
+            </div>
+            <div class="card">
+              <p class="label">自訂常用詞語庫</p>
+              <div class="freq-actions card-actions">
+                <button id="phraseExport" type="button">匯出</button>
+                <button id="phraseImport" type="button">匯入</button>
+              </div>
+              <label class="check"><input id="customHabit" type="checkbox" /> 慣用：依使用次數優先</label>
+              <div class="phrase-form">
+                <input id="phraseText" type="text" placeholder="詞語" />
+                <input id="phraseReading" type="text" placeholder="注音，例如 ㄒㄧㄠˇ ㄏㄨㄚ" />
+                <button id="phraseSave" type="button">新增</button>
+              </div>
+              <ul id="phraseList" class="phrases"></ul>
+              <p id="phraseStatus" class="note"></p>
+            </div>
+          </div>
         </section>
       </main>
     </div>

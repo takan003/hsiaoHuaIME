@@ -170,6 +170,10 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
       g_activeService->OnShiftKey(keyUp);
     } else if (!keyUp) {
       g_activeService->NoteKeyDuringShift();
+      const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+      const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+      const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+      if (wParam == VK_OEM_COMMA && ctrl && alt && !shift) g_activeService->ToggleSymbolTable();
     }
   }
   return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -188,7 +192,13 @@ std::string VkToKey(UINT vk, bool shift) {
   }
   if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9) return std::string(1, static_cast<char>('0' + (vk - VK_NUMPAD0)));
   switch (vk) {
+    case VK_DECIMAL: return ".";
+    case VK_MULTIPLY: return "*";
+    case VK_ADD: return "+";
+    case VK_SUBTRACT: return "-";
+    case VK_DIVIDE: return "/";
     case VK_OEM_MINUS: return shift ? "_" : "-";
+    case VK_OEM_PLUS: return shift ? "+" : "=";
     case VK_OEM_1: return shift ? ":" : ";";
     case VK_OEM_COMMA: return shift ? "<" : ",";
     case VK_OEM_PERIOD: return shift ? ">" : ".";
@@ -196,6 +206,7 @@ std::string VkToKey(UINT vk, bool shift) {
     case VK_OEM_3: return shift ? "~" : "`";
     case VK_OEM_4: return shift ? "{" : "[";
     case VK_OEM_6: return shift ? "}" : "]";
+    case VK_OEM_5: return shift ? "|" : "\\";
     case VK_OEM_7: return shift ? "\"" : "'";
     case VK_SPACE: return " ";
     case VK_BACK: return "Backspace";
@@ -207,6 +218,8 @@ std::string VkToKey(UINT vk, bool shift) {
     case VK_RIGHT: return "ArrowRight";
     case VK_NEXT: return "PageDown";
     case VK_PRIOR: return "PageUp";
+    case VK_HOME: return "Home";
+    case VK_END: return "End";
     case VK_SHIFT:
     case VK_LSHIFT:
     case VK_RSHIFT: return "Shift";
@@ -270,6 +283,7 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr* threadMgr, TfClientId clientId)
   clientId_ = clientId;
   composer_ = new Composer(dict);
   candidates_ = new CandidateWindow(this);
+  symbols_ = new SymbolWindow(this);
   if (!InitThreadSink() || !InitKeySink()) {
     Deactivate();
     return E_FAIL;
@@ -308,6 +322,11 @@ STDMETHODIMP TextService::Deactivate() {
     candidates_->Hide();
     delete candidates_;
     candidates_ = nullptr;
+  }
+  if (symbols_) {
+    symbols_->Hide();
+    delete symbols_;
+    symbols_ = nullptr;
   }
   if (composition_) {
     composition_->Release();
@@ -451,7 +470,8 @@ KeyEvent TextService::TranslateKey(WPARAM wParam, LPARAM) const {
   event.alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
   event.meta = (GetKeyState(VK_LWIN) & 0x8000) != 0 || (GetKeyState(VK_RWIN) & 0x8000) != 0;
   event.key = VkToKey(static_cast<UINT>(wParam), event.shift);
-  event.literal = wParam >= VK_NUMPAD0 && wParam <= VK_NUMPAD9;
+  event.literal = (wParam >= VK_NUMPAD0 && wParam <= VK_NUMPAD9) || wParam == VK_DECIMAL || wParam == VK_MULTIPLY ||
+                  wParam == VK_ADD || wParam == VK_SUBTRACT || wParam == VK_DIVIDE;
   return event;
 }
 
@@ -460,9 +480,26 @@ bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, b
   const KeyEvent event = TranslateKey(wParam, lParam);
   if (event.key.empty()) return false;
   if (keyUp) return false;
+  const bool symbolHotkey = event.ctrl && event.alt && !event.shift && !event.meta && event.key == ",";
+  if (symbolHotkey) {
+    if (apply) ToggleSymbolTable();
+    return true;
+  }
+  if (symbols_ && symbols_->IsOpen() && symbols_->Table() == "win10") {
+    const std::string base = VkToKey(static_cast<UINT>(wParam), false);
+    if (!apply) return symbols_->HandleKey(base, event.shift, event.ctrl, event.alt);
+    symbols_->HandleKey(base, event.shift, event.ctrl, event.alt);
+    return true;
+  }
+  if (symbols_ && symbols_->IsOpen() && event.key == "Escape") {
+    if (apply) symbols_->Hide();
+    return true;
+  }
   if (!composer_->Consumes(event)) return false;
   if (!apply) return true;
+  const bool wasFullWidth = composer_->FullWidth();
   const ComposerState state = composer_->HandleKey(event);
+  if (composer_->FullWidth() != wasFullWidth) RefreshLangBar();
   RequestApply(context, state);
   return true;
 }
@@ -513,6 +550,8 @@ void TextService::NoteKeyDuringShift() {
 
 bool TextService::IsEnglishMode() const { return composer_ && composer_->Mode() == "en"; }
 
+bool TextService::IsFullWidth() const { return composer_ && composer_->FullWidth(); }
+
 void TextService::ToggleInputMode() {
   if (!composer_) return;
   composer_->ToggleMode();
@@ -537,12 +576,74 @@ void TextService::OnShiftKey(bool keyUp) {
   shiftDown_ = false;
   otherKeyDuringShift_ = false;
   if (chorded || !composer_ || !focusContext_) return;
+  SharedDictionary()->ReloadUserData();
+  if (composer_ && SharedDictionary()->Settings().hotkeys.toggleMode != "Shift") return;
   ToggleInputMode();
+}
+
+void TextService::ToggleSymbolTable() {
+  if (!symbols_ || !composer_) return;
+  const DWORD now = GetTickCount();
+  if (now - lastSymbolToggle_ < 400) return;
+  lastSymbolToggle_ = now;
+  if (symbols_->IsOpen()) {
+    symbols_->Hide();
+    return;
+  }
+  if (Dictionary* dict = SharedDictionary()) dict->ReloadUserData();
+  RECT anchor{};
+  GUITHREADINFO gui{};
+  gui.cbSize = sizeof(gui);
+  if (GetGUIThreadInfo(GetCurrentThreadId(), &gui) && gui.hwndCaret) {
+    POINT topLeft{gui.rcCaret.left, gui.rcCaret.top};
+    POINT bottomRight{gui.rcCaret.right, gui.rcCaret.bottom};
+    if (ClientToScreen(gui.hwndCaret, &topLeft) && ClientToScreen(gui.hwndCaret, &bottomRight)) {
+      anchor = RECT{topLeft.x, topLeft.y, std::max(bottomRight.x, topLeft.x + 1), std::max(bottomRight.y, topLeft.y + 1)};
+    }
+  }
+  if (anchor.right <= anchor.left || anchor.bottom <= anchor.top) {
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    anchor = RECT{cursor.x, cursor.y, cursor.x + 1, cursor.y + 16};
+  }
+  symbols_->Show(SharedDictionary() ? SharedDictionary()->Settings().symbolTable : "win10", anchor);
+}
+
+void TextService::InsertSymbol(const std::wstring& symbol) {
+  if (!composer_ || !focusContext_ || symbol.empty()) return;
+  const ComposerState& state = composer_->InsertSymbol(WideToUtf8(symbol));
+  RequestApply(focusContext_, state);
+}
+
+void TextService::SendSymbolEdit(const std::string& action) {
+  WORD vk = 0;
+  if (action == "bs") vk = VK_BACK;
+  else if (action == "del") vk = VK_DELETE;
+  else if (action == "enter") vk = VK_RETURN;
+  else if (action == "space") vk = VK_SPACE;
+  else if (action == "left") vk = VK_LEFT;
+  else if (action == "right") vk = VK_RIGHT;
+  else if (action == "up") vk = VK_UP;
+  else if (action == "down") vk = VK_DOWN;
+  if (!vk) return;
+  INPUT inputs[2]{};
+  inputs[0].type = INPUT_KEYBOARD;
+  inputs[0].ki.wVk = vk;
+  inputs[1].type = INPUT_KEYBOARD;
+  inputs[1].ki.wVk = vk;
+  inputs[1].ki.dwFlags = KEYEVENTF_KEYUP;
+  SendInput(2, inputs, sizeof(INPUT));
 }
 
 void TextService::ChooseCandidate(int index) {
   if (!composer_ || !focusContext_) return;
   composer_->ChooseCandidate(index);
+  RequestApply(focusContext_, composer_->State());
+}
+
+void TextService::PageCandidates(int delta) {
+  if (!composer_ || !focusContext_) return;
+  composer_->MoveCandidatePage(delta);
   RequestApply(focusContext_, composer_->State());
 }
 
@@ -564,20 +665,20 @@ HRESULT TextService::ApplyState(TfEditCookie cookie, ITfContext* context, const 
   if (!commit.empty()) {
     if (composition_) {
       SetCompositionText(cookie, commit);
-      EndComposition(cookie);
+      FinishComposition(cookie, context);
     } else {
       InsertText(cookie, context, commit);
     }
   } else if (!state.composing && composition_) {
     SetCompositionText(cookie, L"");
-    EndComposition(cookie);
+    FinishComposition(cookie, context);
   }
 
   if (state.composing) {
     EnsureComposition(cookie, context);
     SetCompositionText(cookie, composition);
     ApplyDisplayAttribute(cookie, context, state);
-    SetCompositionCaret(cookie, context, state.caret);
+    SetCompositionCaret(cookie, context, Utf16Offset(state.composition, state.caret));
   }
 
   if (candidates_) {
@@ -621,13 +722,39 @@ void TextService::EndComposition(TfEditCookie cookie) {
   endingComposition_ = false;
 }
 
+void TextService::SetSelectionToRangeEnd(TfEditCookie cookie, ITfContext* context, ITfRange* range) {
+  if (!context || !range) return;
+  ITfRange* caret = nullptr;
+  if (FAILED(range->Clone(&caret)) || !caret) return;
+  if (SUCCEEDED(caret->Collapse(cookie, TF_ANCHOR_END))) {
+    TF_SELECTION selection {};
+    selection.range = caret;
+    selection.style.ase = TF_AE_END;
+    selection.style.fInterimChar = FALSE;
+    context->SetSelection(cookie, 1, &selection);
+  }
+  caret->Release();
+}
+
+void TextService::FinishComposition(TfEditCookie cookie, ITfContext* context) {
+  ITfRange* range = nullptr;
+  if (composition_ && SUCCEEDED(composition_->GetRange(&range)) && range) {
+    SetSelectionToRangeEnd(cookie, context, range);
+    range->Release();
+  }
+  EndComposition(cookie);
+}
+
 void TextService::InsertText(TfEditCookie cookie, ITfContext* context, const std::wstring& text) {
   ITfInsertAtSelection* insert = nullptr;
   if (FAILED(context->QueryInterface(IID_ITfInsertAtSelection, reinterpret_cast<void**>(&insert))) || !insert) return;
   ITfRange* range = nullptr;
   insert->InsertTextAtSelection(cookie, 0, text.c_str(), static_cast<LONG>(text.size()), &range);
   insert->Release();
-  if (range) range->Release();
+  if (range) {
+    SetSelectionToRangeEnd(cookie, context, range);
+    range->Release();
+  }
 }
 
 void TextService::ApplyDisplayAttribute(TfEditCookie cookie, ITfContext* context, const ComposerState& state) {
@@ -647,8 +774,9 @@ void TextService::ApplyDisplayAttribute(TfEditCookie cookie, ITfContext* context
       if (SUCCEEDED(range->Clone(&selected)) && selected) {
         selected->Collapse(cookie, TF_ANCHOR_START);
         LONG moved = 0;
-        selected->ShiftEnd(cookie, state.targetOffset + static_cast<LONG>(target.size()), &moved, nullptr);
-        selected->ShiftStart(cookie, state.targetOffset, &moved, nullptr);
+        const LONG start = Utf16Offset(state.composition, state.targetOffset);
+        selected->ShiftEnd(cookie, start + static_cast<LONG>(target.size()), &moved, nullptr);
+        selected->ShiftStart(cookie, start, &moved, nullptr);
         value.lVal = static_cast<LONG>(selectedAtom_);
         property->SetValue(cookie, selected, &value);
         selected->Release();

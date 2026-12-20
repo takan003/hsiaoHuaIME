@@ -23,6 +23,7 @@ $engine = @(
   'native\src\engine\utf8.cpp',
   'native\src\engine\bopomofo.cpp',
   'native\src\engine\layout.cpp',
+  'native\src\engine\profile.cpp',
   'native\src\engine\macros.cpp',
   'native\src\engine\dictionary.cpp',
   'native\src\engine\composer.cpp'
@@ -33,6 +34,7 @@ $tsf = @(
   'native\src\tsf\register.cpp',
   'native\src\tsf\text_service.cpp',
   'native\src\tsf\candidate_window.cpp',
+  'native\src\tsf\symbol_window.cpp',
   'native\src\tsf\langbar.cpp',
   'native\src\tsf\ime_ui.cpp',
   'native\src\tsf\guids.cpp'
@@ -46,7 +48,7 @@ function Invoke-Build([string]$vcvars, [string]$arch) {
   $probe = Join-Path $root 'native\src\probe.cpp'
   $include = Join-Path $root 'native\src'
   $def = Join-Path $root 'native\wanyung.def'
-  $dll = Join-Path $out 'wanYungTSF.dll'
+  $dll = Join-Path $out 'HsiaoHuaTSF.dll'
   $exe = Join-Path $out 'wanyung_probe.exe'
   $obj = Join-Path $out 'obj'
   New-Item -ItemType Directory -Force -Path $obj | Out-Null
@@ -55,7 +57,7 @@ function Invoke-Build([string]$vcvars, [string]$arch) {
   $probeCmd = "call `"$vcvars`" && cl $common /Fe:`"$exe`" `"$probe`" $engineList"
   $res = Join-Path $out 'wanyung.res'
   $rc = Join-Path $root 'native\resources\wanyung.rc'
-  $dllCmd = "call `"$vcvars`" && rc /nologo /fo `"$res`" `"$rc`" && cl $common /LD /Fe:`"$dll`" $engineList $tsfList `"$res`" /link /DEF:`"$def`" ole32.lib oleaut32.lib uuid.lib user32.lib gdi32.lib advapi32.lib shell32.lib"
+  $dllCmd = "call `"$vcvars`" && rc /nologo /fo `"$res`" `"$rc`" && cl $common /LD /Fe:`"$dll`" $engineList $tsfList `"$res`" /link /DEF:`"$def`" ole32.lib oleaut32.lib uuid.lib user32.lib gdi32.lib advapi32.lib shell32.lib d2d1.lib dwrite.lib"
 
   cmd.exe /c $probeCmd
   if ($LASTEXITCODE -ne 0) { throw "probe build failed for $arch" }
@@ -77,9 +79,9 @@ $cert = Get-ChildItem Cert:\CurrentUser\My -ErrorAction SilentlyContinue |
   Select-Object -First 1
 $signtool = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\signtool.exe'
 if ($cert -and (Test-Path $signtool)) {
-  & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint (Join-Path $root 'native\out\x64\wanYungTSF.dll')
+  & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint (Join-Path $root 'native\out\x64\HsiaoHuaTSF.dll')
   if ($LASTEXITCODE -ne 0) { throw 'x64 sign failed' }
-  & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint (Join-Path $root 'native\out\x86\wanYungTSF.dll')
+  & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint (Join-Path $root 'native\out\x86\HsiaoHuaTSF.dll')
   if ($LASTEXITCODE -ne 0) { throw 'x86 sign failed' }
   Export-Certificate -Cert $cert -FilePath (Join-Path $root 'native\out\wanyung-local.cer') | Out-Null
   Write-Host 'signed IME dlls'

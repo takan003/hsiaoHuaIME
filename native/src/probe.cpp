@@ -4,6 +4,8 @@
 
 #include <windows.h>
 
+#include <algorithm>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -38,6 +40,14 @@ int Fail(const std::string& name, const std::string& actual, const std::string& 
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+  if (argc >= 2 && std::wstring(argv[1]) == L"--self-test") {
+    wchar_t temp[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, temp);
+    std::wstring dir = std::wstring(temp) + L"HsiaoHuaSelfTest";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    SetEnvironmentVariableW(L"LOCALAPPDATA", dir.c_str());
+    DeleteFileW((dir + L"\\HsiaoHuaIME\\settings.json").c_str());
+  }
   wanyung::Dictionary dict;
   if (!dict.Load(DictPath())) {
     std::wcerr << L"cannot load " << DictPath() << L"\n";
@@ -45,6 +55,7 @@ int wmain(int argc, wchar_t** argv) {
   }
 
   if (argc >= 2 && std::wstring(argv[1]) == L"--self-test") {
+    dict.SetPersonalFreqEnabled(false);
     int failures = 0;
     {
       wanyung::Composer composer(&dict);
@@ -58,6 +69,48 @@ int wmain(int argc, wchar_t** argv) {
       TypeKeys(composer, {"s", "u", "c", "l"});
       composer.HandleKey(wanyung::KeyEvent{" "});
       if (composer.State().converted != "你好") failures += Fail("你好 toneless", composer.State().converted, "你好");
+    }
+    {
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"f", "u", "/", "3", "r", "u", ",", "3", "v", "u", " "});
+      const auto converted = composer.State().converted;
+      const auto chars = wanyung::Utf8Chars(converted);
+      const auto first = dict.LookupChars("ㄑㄧㄥˇ", false);
+      const auto second = dict.LookupChars("ㄐㄧㄝˇ", false);
+      const auto third = dict.LookupChars("ㄒㄧ", false);
+      const bool matched = chars.size() == 3 && converted != "清潔西" &&
+                           std::find(first.begin(), first.end(), chars[0]) != first.end() &&
+                           std::find(second.begin(), second.end(), chars[1]) != second.end() &&
+                           std::find(third.begin(), third.end(), chars[2]) != third.end();
+      if (!matched) failures += Fail("marked tone", converted, "tone-matched ㄑㄧㄥˇ ㄐㄧㄝˇ ㄒㄧ");
+    }
+    {
+      wanyung::Composer composer(&dict);
+      const auto tone = composer.HandleKey(wanyung::KeyEvent{"3"}).commit;
+      if (tone != "ˇ") failures += Fail("bare tone", tone, "ˇ");
+    }
+    {
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"s", "u", "3", "c", "l", "3"});
+      composer.HandleKey(wanyung::KeyEvent{"Home"});
+      if (composer.State().caret != 0) failures += Fail("home caret", std::to_string(composer.State().caret), "0");
+      composer.HandleKey(wanyung::KeyEvent{"ArrowDown"});
+      if (!composer.State().candidatesOpen || composer.State().targetText != "你") {
+        failures += Fail("home candidate", composer.State().targetText, "你");
+      }
+      if (!composer.Consumes(wanyung::KeyEvent{"Home"})) failures += Fail("home consumes", "no", "yes");
+    }
+    {
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"s", "u", "3", "c", "l", "3"});
+      composer.HandleKey(wanyung::KeyEvent{"ArrowDown"});
+      bool found = false;
+      const auto& candidates = composer.State().candidates;
+      const int limit = std::min(9, static_cast<int>(candidates.size()));
+      for (int i = 0; i < limit; ++i) {
+        if (candidates[static_cast<size_t>(i)].text == "你好") found = true;
+      }
+      if (!found) failures += Fail("phrase candidate", "missing from first page", "你好");
     }
     {
       wanyung::Composer composer(&dict);
@@ -100,10 +153,23 @@ int wmain(int argc, wchar_t** argv) {
       TypeKeys(composer, {"s", "u", "3", "c", "l", "3"});
       wanyung::KeyEvent restore;
       restore.key = "Backspace";
-      restore.shift = true;
+      restore.ctrl = true;
       composer.HandleKey(restore);
-      if (composer.State().converted != "你" || !composer.State().preedit.empty()) {
-        failures += Fail("shift backspace", composer.State().composition, "你");
+      if (composer.State().converted != "你" || composer.State().preedit != "ㄏㄠˇ") {
+        failures += Fail("ctrl backspace", composer.State().composition, "你ㄏㄠˇ");
+      }
+    }
+    {
+      wanyung::Composer composer(&dict);
+      wanyung::KeyEvent space;
+      space.key = " ";
+      space.shift = true;
+      composer.HandleKey(space);
+      composer.HandleKey(wanyung::KeyEvent{"Shift", true});
+      composer.HandleKeyUp(wanyung::KeyEvent{"Shift"});
+      const auto typed = composer.HandleKey(wanyung::KeyEvent{"b"});
+      if (!composer.State().fullWidth || typed.commit != "ｂ") {
+        failures += Fail("shift space", typed.commit, "ｂ");
       }
     }
     {
@@ -156,6 +222,97 @@ int wmain(int argc, wchar_t** argv) {
           chinese.mode != "zh" || !chinese.commit.empty() || chinese.composition != "你a" || committed != "你a好") {
         failures += Fail("shift mixed english", committed, "你a好");
       }
+    }
+    {
+      wanyung::Composer composer(&dict);
+      composer.HandleKey(wanyung::KeyEvent{"u"});
+      composer.HandleKey(wanyung::KeyEvent{"ArrowDown"});
+      const auto opened = composer.State();
+      if (!opened.candidatesOpen || opened.candidates.size() <= 9) {
+        failures += Fail("candidate page open", std::to_string(opened.candidates.size()), ">9");
+      } else {
+        const std::string tenth = opened.candidates[9].text;
+        composer.HandleKey(wanyung::KeyEvent{" "});
+        if (composer.State().candidateIndex != 9) {
+          failures += Fail("candidate page space", std::to_string(composer.State().candidateIndex), "9");
+        }
+        composer.HandleKey(wanyung::KeyEvent{"ArrowDown"});
+        if (composer.State().candidateIndex != 10) {
+          failures += Fail("candidate page down", std::to_string(composer.State().candidateIndex), "10");
+        }
+        composer.HandleKey(wanyung::KeyEvent{"ArrowUp"});
+        if (composer.State().candidateIndex != 9) {
+          failures += Fail("candidate page up", std::to_string(composer.State().candidateIndex), "9");
+        }
+        composer.HandleKey(wanyung::KeyEvent{"ArrowRight"});
+        if (composer.State().candidateIndex != 18) {
+          failures += Fail("candidate page right", std::to_string(composer.State().candidateIndex), "18");
+        }
+        composer.HandleKey(wanyung::KeyEvent{"ArrowLeft"});
+        if (composer.State().candidateIndex != 9) {
+          failures += Fail("candidate page left", std::to_string(composer.State().candidateIndex), "9");
+        }
+        composer.HandleKey(wanyung::KeyEvent{"1"});
+        if (composer.State().composition != tenth) {
+          failures += Fail("candidate page select", composer.State().composition, tenth);
+        }
+      }
+    }
+    {
+      if (!wanyung::IsHanChar("𰻞") || wanyung::IsHanChar("🤞")) {
+        failures += Fail("han range", wanyung::IsHanChar("𰻞") ? "emoji accepted" : "rare han rejected", "rare han only");
+      }
+      if (wanyung::Utf16Length("🤞") != 2 || wanyung::Utf16Offset("你🤞", 2) != 3) {
+        failures += Fail("utf16 emoji", std::to_string(wanyung::Utf16Offset("你🤞", 2)), "3");
+      }
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"1", "j", "4"});
+      composer.HandleKey(wanyung::KeyEvent{"ArrowDown"});
+      int emojiIndex = -1;
+      const auto& candidates = composer.State().candidates;
+      for (int i = 0; i < static_cast<int>(candidates.size()); ++i) {
+        if (candidates[static_cast<size_t>(i)].text == "🙅‍♀️") emojiIndex = i;
+      }
+      if (emojiIndex < 0) {
+        failures += Fail("emoji candidate", "missing", "🙅‍♀️");
+      } else {
+        composer.ChooseCandidate(emojiIndex);
+        if (composer.State().composition != "🙅‍♀️" || !composer.State().commit.empty()) {
+          failures += Fail("emoji composition", composer.State().composition + composer.State().commit, "🙅‍♀️");
+        }
+      }
+    }
+    {
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"s", "u", "3"});
+      for (const char* symbol : {".", "*", "+", "-", "/"}) {
+        wanyung::KeyEvent event;
+        event.key = symbol;
+        event.literal = true;
+        composer.HandleKey(event);
+      }
+      if (composer.State().composition != "你.*+-/" || !composer.State().commit.empty()) {
+        failures += Fail("numpad literals", composer.State().composition + composer.State().commit, "你.*+-/");
+      }
+    }
+    {
+      const std::wstring dir = wanyung::UserDataDir();
+      std::ofstream out(dir + L"\\settings.json", std::ios::binary);
+      out << "{\"symbolHotkeys\":[{\"chord\":\"Ctrl+]\",\"symbol\":\"」\"},{\"chord\":\"Ctrl+9\",\"symbol\":\"★\"}]}";
+      out.close();
+      dict.ReloadUserData();
+      wanyung::Composer composer(&dict);
+      wanyung::KeyEvent quote;
+      quote.key = "]";
+      quote.ctrl = true;
+      const auto& quoted = composer.HandleKey(quote);
+      if (quoted.commit != "」") failures += Fail("saved quote hotkey", quoted.commit, "」");
+      wanyung::Composer custom(&dict);
+      wanyung::KeyEvent star;
+      star.key = "9";
+      star.ctrl = true;
+      const auto& marked = custom.HandleKey(star);
+      if (marked.commit != "★") failures += Fail("saved custom symbol", marked.commit, "★");
     }
     if (failures == 0) std::cout << "native self-test passed\n";
     return failures == 0 ? 0 : 1;

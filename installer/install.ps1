@@ -14,36 +14,56 @@ if (-not (Test-Admin)) {
   exit 0
 }
 
-$here = $PSScriptRoot
-$root = Split-Path -Parent $here
-if (Test-Path (Join-Path $here 'wanYungTSF.dll')) {
-  $source64 = $here
-  $source86 = Join-Path $here 'x86'
-} else {
-  $source64 = Join-Path $root 'native\out\x64'
-  $source86 = Join-Path $root 'native\out\x86'
+function Copy-Replace([string]$src, [string]$dst) {
+  $dir = Split-Path -Parent $dst
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  if (Test-Path $dst) {
+    try {
+      Remove-Item $dst -Force
+    } catch {
+      $bak = $dst + '.' + [guid]::NewGuid().ToString('N') + '.old'
+      Move-Item $dst $bak -Force
+    }
+  }
+  Copy-Item $src $dst -Force
 }
-$dest = Join-Path ${env:ProgramFiles} 'wanYung'
 
-if (-not (Test-Path (Join-Path $source64 'wanYungTSF.dll'))) {
-  throw "找不到 wanYungTSF.dll：$source64"
+function Remove-LinkOrTree([string]$path) {
+  if (-not (Test-Path -LiteralPath $path)) { return }
+  $item = Get-Item -LiteralPath $path -Force
+  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    if ($item.PSIsContainer) {
+      cmd.exe /c "rmdir `"$path`""
+      if ($LASTEXITCODE -ne 0 -or (Test-Path -LiteralPath $path)) {
+        throw "無法移除連結：$path"
+      }
+    } else {
+      Remove-Item -LiteralPath $path -Force
+    }
+    return
+  }
+  Remove-Item -LiteralPath $path -Recurse -Force
 }
 
-New-Item -ItemType Directory -Force -Path $dest, (Join-Path $dest 'x86') | Out-Null
-Copy-Item (Join-Path $source64 'wanYungTSF.dll') (Join-Path $dest 'wanYungTSF.dll') -Force
-Copy-Item (Join-Path $source64 'dict.bin') (Join-Path $dest 'dict.bin') -Force
-Copy-Item (Join-Path $source86 'wanYungTSF.dll') (Join-Path $dest 'x86\wanYungTSF.dll') -Force
-Copy-Item (Join-Path $source86 'dict.bin') (Join-Path $dest 'x86\dict.bin') -Force
-$uiSource = Join-Path $root 'native\out\ui'
-if (-not (Test-Path (Join-Path $uiSource 'runtime\electron.exe'))) {
-  $uiSource = Join-Path $here 'ui'
+function Publish-LegacyUi([string]$uiDest, [string]$legacy) {
+  $legacyUi = Join-Path $legacy 'ui'
+  New-Item -ItemType Directory -Force -Path $legacy | Out-Null
+  Remove-LinkOrTree $legacyUi
+  cmd.exe /c "mklink /J `"$legacyUi`" `"$uiDest`"" | Out-Null
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath (Join-Path $legacyUi 'app\main.cjs'))) {
+    New-Item -ItemType Directory -Force -Path $legacyUi | Out-Null
+    Copy-Item -Path (Join-Path $uiDest '*') -Destination $legacyUi -Recurse -Force
+  }
+  $runtime = Join-Path $legacyUi 'runtime'
+  $electron = Join-Path $runtime 'electron.exe'
+  $branded = Join-Path $runtime '小花輸入法.exe'
+  if (-not (Test-Path -LiteralPath $electron) -and (Test-Path -LiteralPath $branded)) {
+    Copy-Item -LiteralPath $branded -Destination $electron -Force
+  }
+  if (-not (Test-Path -LiteralPath $electron) -or -not (Test-Path -LiteralPath (Join-Path $legacyUi 'app\main.cjs'))) {
+    throw "無法保留舊版輸入法要找的介面：$legacyUi"
+  }
 }
-if (Test-Path (Join-Path $uiSource 'runtime\electron.exe')) {
-  $uiDest = Join-Path $dest 'ui'
-  if (Test-Path $uiDest) { Remove-Item $uiDest -Recurse -Force }
-  Copy-Item $uiSource $uiDest -Recurse -Force
-}
-Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') (Join-Path $dest 'uninstall.ps1') -Force
 
 function Register-Ime([string]$regsvr32, [string]$dll) {
   for ($attempt = 1; $attempt -le 3; $attempt += 1) {
@@ -54,11 +74,79 @@ function Register-Ime([string]$regsvr32, [string]$dll) {
   throw "註冊失敗：$dll"
 }
 
+function Unregister-Ime([string]$regsvr32, [string]$dll) {
+  if (Test-Path $dll) {
+    Start-Process -FilePath $regsvr32 -ArgumentList @('/s', '/u', "`"$dll`"") -Wait | Out-Null
+  }
+}
+
+$here = $PSScriptRoot
+$root = Split-Path -Parent $here
+$dllName = 'HsiaoHuaTSF.dll'
+if (Test-Path (Join-Path $here $dllName)) {
+  $source64 = $here
+  $source86 = Join-Path $here 'x86'
+} else {
+  $source64 = Join-Path $root 'native\out\x64'
+  $source86 = Join-Path $root 'native\out\x86'
+}
+$dest = Join-Path ${env:ProgramFiles} 'HsiaoHuaIME'
+$legacy = Join-Path ${env:ProgramFiles} 'wanYung'
+
+if (-not (Test-Path (Join-Path $source64 $dllName))) {
+  throw "找不到 $dllName：$source64"
+}
+
 $reg64 = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
 $reg86 = Join-Path $env:SystemRoot 'SysWOW64\regsvr32.exe'
-Register-Ime $reg64 (Join-Path $dest 'wanYungTSF.dll')
-Register-Ime $reg86 (Join-Path $dest 'x86\wanYungTSF.dll')
-Register-Ime $reg64 (Join-Path $dest 'wanYungTSF.dll')
+
+Get-Process | Where-Object {
+  $_.Path -and ($_.Path -like '*\wanYung\ui\*' -or $_.Path -like '*\HsiaoHuaIME\ui\*')
+} | Stop-Process -Force -ErrorAction SilentlyContinue
+
+Unregister-Ime $reg64 (Join-Path $legacy 'wanYungTSF.dll')
+Unregister-Ime $reg86 (Join-Path $legacy 'x86\wanYungTSF.dll')
+Unregister-Ime $reg64 (Join-Path $dest 'HsiaoHuaTSF.dll')
+Unregister-Ime $reg86 (Join-Path $dest 'x86\HsiaoHuaTSF.dll')
+
+New-Item -ItemType Directory -Force -Path $dest, (Join-Path $dest 'x86') | Out-Null
+Copy-Replace (Join-Path $source64 $dllName) (Join-Path $dest $dllName)
+Copy-Replace (Join-Path $source64 'dict.bin') (Join-Path $dest 'dict.bin')
+Copy-Replace (Join-Path $source86 $dllName) (Join-Path $dest "x86\$dllName")
+Copy-Replace (Join-Path $source86 'dict.bin') (Join-Path $dest 'x86\dict.bin')
+
+$uiSource = Join-Path $root 'native\out\ui'
+if (-not (Test-Path (Join-Path $uiSource 'runtime\小花輸入法.exe'))) {
+  $uiSource = Join-Path $here 'ui'
+}
+if (Test-Path (Join-Path $uiSource 'runtime\小花輸入法.exe')) {
+  $uiDest = Join-Path $dest 'ui'
+  Remove-LinkOrTree (Join-Path $legacy 'ui')
+  if (Test-Path $uiDest) { Remove-Item $uiDest -Recurse -Force }
+  Copy-Item $uiSource $uiDest -Recurse -Force
+  Publish-LegacyUi $uiDest $legacy
+}
+Copy-Item (Join-Path $PSScriptRoot 'uninstall.ps1') (Join-Path $dest 'uninstall.ps1') -Force
+
+Register-Ime $reg64 (Join-Path $dest $dllName)
+Register-Ime $reg86 (Join-Path $dest "x86\$dllName")
+Register-Ime $reg64 (Join-Path $dest $dllName)
+
+Get-ChildItem $dest -Recurse -Force -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -like '*.old' } |
+  Remove-Item -Force -ErrorAction SilentlyContinue
+
+if (Test-Path $legacy) {
+  Get-ChildItem $legacy -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -ne 'ui' } |
+    ForEach-Object {
+      try {
+        Remove-LinkOrTree $_.FullName
+      } catch {
+        # 舊 DLL 仍被已開啟的程式載入時，留到那些程式結束後再清。
+      }
+    }
+}
 
 Write-Host "小花輸入法已安裝到 $dest"
-Write-Host "請用 Win+Space 切換到「小花輸入法」。"
+Write-Host "請用 Win+Space 切換到「小花輸入法」。已開啟的程式請重新啟動。"

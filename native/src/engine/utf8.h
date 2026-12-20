@@ -13,5 +13,7 @@ bool HasTone(const std::string& reading);
 std::string DisplayReading(const std::string& reading);
 std::wstring Utf8ToWide(const std::string& text);
 std::string WideToUtf8(const std::wstring& text);
+int Utf16Length(const std::string& text);
+int Utf16Offset(const std::string& text, int codePointOffset);
 
 }  // namespace wanyung

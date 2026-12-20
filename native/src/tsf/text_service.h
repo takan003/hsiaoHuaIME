@@ -4,6 +4,7 @@
 #include "engine/composer.h"
 #include "engine/dictionary.h"
 #include "langbar.h"
+#include "symbol_window.h"
 
 #include <msctf.h>
 #include <windows.h>
@@ -46,10 +47,15 @@ class TextService : public ITfTextInputProcessorEx,
   STDMETHODIMP GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttributeInfo** info) override;
 
   void ChooseCandidate(int index);
+  void PageCandidates(int delta);
+  void InsertSymbol(const std::wstring& symbol);
+  void SendSymbolEdit(const std::string& action);
+  void ToggleSymbolTable();
   void OnShiftKey(bool keyUp);
   void NoteKeyDuringShift();
   void ToggleInputMode();
   bool IsEnglishMode() const;
+  bool IsFullWidth() const;
   TfClientId ClientId() const { return clientId_; }
   ITfContext* FocusContext() const { return focusContext_; }
 
@@ -74,6 +80,8 @@ class TextService : public ITfTextInputProcessorEx,
   void InsertText(TfEditCookie cookie, ITfContext* context, const std::wstring& text);
   void ApplyDisplayAttribute(TfEditCookie cookie, ITfContext* context, const ComposerState& state);
   void SetCompositionCaret(TfEditCookie cookie, ITfContext* context, int offset);
+  void SetSelectionToRangeEnd(TfEditCookie cookie, ITfContext* context, ITfRange* range);
+  void FinishComposition(TfEditCookie cookie, ITfContext* context);
   RECT CompositionRect(TfEditCookie cookie, ITfContext* context);
 
   LONG refCount_ = 1;
@@ -85,11 +93,13 @@ class TextService : public ITfTextInputProcessorEx,
   DWORD displayAtom_ = TF_INVALID_GUIDATOM;
   DWORD selectedAtom_ = TF_INVALID_GUIDATOM;
   HHOOK keyboardHook_ = nullptr;
+  DWORD lastSymbolToggle_ = 0;
   bool shiftDown_ = false;
   bool otherKeyDuringShift_ = false;
   bool endingComposition_ = false;
   Composer* composer_ = nullptr;
   CandidateWindow* candidates_ = nullptr;
+  SymbolWindow* symbols_ = nullptr;
   LangBarButton* langBar_ = nullptr;
 };
 

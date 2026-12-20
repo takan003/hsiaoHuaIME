@@ -8,6 +8,8 @@
 
 namespace wanyung {
 
+constexpr int kCandidatePageSize = 9;
+
 struct KeyEvent {
   std::string key;
   bool shift = false;
@@ -31,6 +33,7 @@ struct ComposerState {
   int targetIndex = 0;
   int targetOffset = 0;
   std::string targetText;
+  bool fullWidth = false;
 };
 
 class Composer {
@@ -41,10 +44,13 @@ class Composer {
   const ComposerState& HandleKeyUp(const KeyEvent& event);
   const ComposerState& State() const { return state_; }
   const std::string& Mode() const { return mode_; }
+  bool FullWidth() const { return fullWidth_; }
   bool Consumes(const KeyEvent& event) const;
   void ChooseCandidate(int index);
+  void MoveCandidatePage(int delta);
   void ToggleMode();
   void ResetComposition();
+  const ComposerState& InsertSymbol(const std::string& text);
 
  private:
   struct Slot {
@@ -53,6 +59,7 @@ class Composer {
     bool locked = false;
     bool loose = false;
     bool literal = false;
+    bool fromPhrase = false;
   };
 
   void Refresh();
@@ -62,11 +69,15 @@ class Composer {
   void FinalizeCurrent(bool loose);
   void ConvertUnlocked();
   void ConvertRange();
+  double ContextScore(const std::string& prev, const std::string& text, int end) const;
+  void ApplyCharacterHabit();
   void OpenCandidates();
   void OpenPunctuation();
   void MoveCandidate(int delta);
+  void MoveCandidateOnPage(int delta);
   void MoveCursor(int delta);
-  void Backspace();
+  void MoveCursorTo(int position);
+  void Backspace(bool restoreReading);
   void InsertLiteral(const std::string& text);
   void InsertOrCommit(const std::string& text);
   int TargetIndex() const;
@@ -88,6 +99,7 @@ class Composer {
   std::string lastCommit_;
   bool shiftArmed_ = false;
   bool shiftHeld_ = false;
+  bool fullWidth_ = false;
   ComposerState state_;
 };
 

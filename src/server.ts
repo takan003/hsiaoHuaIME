@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import { extname, join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,8 +34,11 @@ const server = createServer((req, res) => {
   }
 
   const relative = path.replace(/^\//, '');
-  const filePath = join(here, relative);
-  if (!filePath.startsWith(here) || !existsSync(filePath)) {
+  let filePath = join(here, relative);
+  if (filePath.startsWith(here) && existsSync(filePath) && statSync(filePath).isDirectory()) {
+    filePath = join(filePath, 'index.html');
+  }
+  if (!filePath.startsWith(here) || !existsSync(filePath) || statSync(filePath).isDirectory()) {
     send(res, 404, 'not found', 'text/plain; charset=utf-8');
     return;
   }

@@ -10,7 +10,7 @@
     <main class="shell">
       <header class="hero">
         <img class="logo" src="/playground/logo-flower.png" alt="小花輸入法" />
-        <p class="eyebrow">小花輸入法 · 0.1</p>
+        <p class="eyebrow">小花輸入法 · HSIAO HUA IME · 1.0</p>
         <h1>小花輸入法</h1>
         <p class="lead">先在這裡試打。標準大千鍵盤、可省略聲調、Shift 直接打英文，之後再接上 Windows 系統輸入法。</p>
       </header>
@@ -18,6 +18,7 @@
       <section class="status">
         <div><span>模式</span><strong id="mode">中文</strong></div>
         <div><span>鍵盤</span><strong>大千</strong></div>
+        <div><span>字寬</span><strong id="width">半形</strong></div>
         <div><span>組字</span><strong id="composition">（尚未輸入）</strong></div>
       </section>
 
@@ -29,17 +30,20 @@
         <ol class="candidates" id="candidates"></ol>
       </section>
 
+      <section id="symbolPad" class="symbol-pad" hidden></section>
+
       <section class="help">
         <h2>按鍵</h2>
         <ul>
           <li>大千排列輸入注音，聲調可打可不打</li>
           <li>空白鍵：完成目前音節；再按一次送出</li>
-          <li>↓ 打開候選字，1–9 選字；游標後面的字，最後一字則選最後一字</li>
+          <li>↓ 打開候選字，1–9 選字；上下鍵在同一頁選字，左鍵上一頁，右鍵下一頁。游標後面的字，最後一字則選最後一字</li>
           <li>後退鍵逐字刪除中文字</li>
           <li>組字中可用 ← → 移到中間，數字鍵盤與 Shift + 數字可插入數字和符號</li>
           <li>輕按 Shift：中 / 英切換；組字中切到英文後，字母會留在同一段組字</li>
           <li>按住 Shift + 字母：組字中插入英文，不中斷組字</li>
           <li>` 打開標點；組字中按 Ctrl + , . / ; L 會把標點插進目前組字</li>
+          <li>Alt + Ctrl + , 開啟致敬版符號表；系統輸入法依「熱鍵/符號」的選擇開啟 Windows 10 小鍵盤或 Windows 11 符號表</li>
           <li>Esc 取消組字，Enter 送出</li>
         </ul>
       </section>

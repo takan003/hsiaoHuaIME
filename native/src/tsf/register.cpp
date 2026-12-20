@@ -16,7 +16,7 @@ constexpr DWORD kIlotUninstall = 0x00000001;
 void LogLine(const std::wstring& line) {
   wchar_t base[MAX_PATH] = {};
   if (!GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH)) return;
-  std::wstring dir = std::wstring(base) + L"\\wanYung";
+  std::wstring dir = std::wstring(base) + L"\\HsiaoHuaIME";
   CreateDirectoryW(dir.c_str(), nullptr);
   std::wstring path = dir + L"\\register.log";
   HANDLE file = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL,

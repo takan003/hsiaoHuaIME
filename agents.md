@@ -16,8 +16,9 @@
 ## 專案
 
 - 中文產品名：**小花輸入法**
-- 英文產品名／代號：**wanYung**
-- repo：`takan003/wanYungIME`（private）
+- 英文產品名：**HSIAO HUA IME**
+- 內部代號：**wanYung**
+- repo：`takan003/hsiaoHuaIME`（public）
 - 直接在這個 repo 修改，不要另開平行專案目錄
 
 目標是取代難用的 Windows 注音輸入法。轉換引擎同時有 TypeScript 版與原生版；系統層級輸入法是 `native/` 裡的 Windows TSF DLL，安裝程式在 `installer/`。

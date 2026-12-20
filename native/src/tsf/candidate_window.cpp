@@ -6,14 +6,61 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <string>
 
 namespace wanyung {
 namespace {
 
 constexpr wchar_t kClassName[] = L"WanYungCandidateWindow";
 constexpr int kRowHeight = 28;
-constexpr int kWidth = 280;
+constexpr int kFooterHeight = 26;
+constexpr int kMinWidth = 72;
 constexpr int kPadding = 8;
+
+int VisibleCandidateCount(const ComposerState& state) {
+  const int size = static_cast<int>(state.candidates.size());
+  if (size <= 0) return 1;
+  const int pageStart = (state.candidateIndex / kCandidatePageSize) * kCandidatePageSize;
+  return std::max(1, std::min(kCandidatePageSize, size - pageStart));
+}
+
+bool ShowsPager(const ComposerState& state) {
+  return static_cast<int>(state.candidates.size()) > kCandidatePageSize;
+}
+
+bool IsEmojiScalar(uint32_t cp) {
+  return (cp >= 0x1F000 && cp <= 0x1FAFF) || (cp >= 0x2600 && cp <= 0x27BF) || (cp >= 0x2300 && cp <= 0x23FF) ||
+         cp == 0x200D || cp == 0xFE0F || cp == 0x20E3;
+}
+
+uint32_t NextScalar(const std::wstring& text, size_t& index) {
+  uint32_t cp = text[index++];
+  if (cp >= 0xD800 && cp <= 0xDBFF && index < text.size()) {
+    const uint32_t low = text[index];
+    if (low >= 0xDC00 && low <= 0xDFFF) {
+      ++index;
+      cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+    }
+  }
+  return cp;
+}
+
+void ApplyEmojiFont(IDWriteTextLayout* layout, const std::wstring& text) {
+  size_t i = 0;
+  while (i < text.size()) {
+    const size_t start = i;
+    const uint32_t cp = NextScalar(text, i);
+    if (!IsEmojiScalar(cp) || cp == 0x200D || cp == 0xFE0F) continue;
+    while (i < text.size()) {
+      size_t look = i;
+      const uint32_t next = NextScalar(text, look);
+      if (!IsEmojiScalar(next)) break;
+      i = look;
+    }
+    const DWRITE_TEXT_RANGE range {static_cast<UINT32>(start), static_cast<UINT32>(i - start)};
+    layout->SetFontFamilyName(L"Segoe UI Emoji", range);
+  }
+}
 
 ATOM RegisterCandidateClass() {
   static ATOM atom = 0;
@@ -35,13 +82,108 @@ CandidateWindow::CandidateWindow(TextService* owner) : owner_(owner) {}
 
 CandidateWindow::~CandidateWindow() {
   if (hwnd_) DestroyWindow(hwnd_);
+  ReleaseText();
 }
 
 void CandidateWindow::EnsureWindow() {
   if (hwnd_) return;
   RegisterCandidateClass();
   hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, kClassName, L"小花輸入法",
-                          WS_POPUP | WS_BORDER, 0, 0, kWidth, kRowHeight, nullptr, nullptr, ModuleInstance(), this);
+                          WS_POPUP | WS_BORDER, 0, 0, kMinWidth, kRowHeight, nullptr, nullptr, ModuleInstance(), this);
+}
+
+bool CandidateWindow::EnsureText() {
+  if (target_ && format_ && brush_) return true;
+  if (!d2d_ && FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &d2d_))) return false;
+  if (!write_ && FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
+                                            reinterpret_cast<IUnknown**>(&write_)))) {
+    return false;
+  }
+  if (!target_) {
+    const D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
+    if (FAILED(d2d_->CreateDCRenderTarget(&props, &target_))) return false;
+  }
+  if (!format_ &&
+      FAILED(write_->CreateTextFormat(L"Microsoft JhengHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                      DWRITE_FONT_STRETCH_NORMAL, 18.0f, L"zh-TW", &format_))) {
+    return false;
+  }
+  if (format_) {
+    format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  }
+  if (!brush_ && target_) {
+    target_->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::Black), &brush_);
+  }
+  return target_ && format_ && brush_;
+}
+
+void CandidateWindow::ReleaseText() {
+  if (brush_) brush_->Release();
+  if (format_) format_->Release();
+  if (target_) target_->Release();
+  if (write_) write_->Release();
+  if (d2d_) d2d_->Release();
+  brush_ = nullptr;
+  format_ = nullptr;
+  target_ = nullptr;
+  write_ = nullptr;
+  d2d_ = nullptr;
+}
+
+IDWriteTextLayout* CandidateWindow::CreateLineLayout(const std::wstring& text, float width, float height) {
+  if (!EnsureText() || text.empty()) return nullptr;
+  IDWriteTextLayout* layout = nullptr;
+  if (FAILED(write_->CreateTextLayout(text.c_str(), static_cast<UINT32>(text.size()), format_, width, height, &layout)) ||
+      !layout) {
+    return nullptr;
+  }
+  ApplyEmojiFont(layout, text);
+  return layout;
+}
+
+float CandidateWindow::MeasureText(const std::wstring& text) {
+  IDWriteTextLayout* layout = CreateLineLayout(text, 4096.0f, 40.0f);
+  if (!layout) return 0;
+  DWRITE_TEXT_METRICS metrics {};
+  layout->GetMetrics(&metrics);
+  layout->Release();
+  return metrics.widthIncludingTrailingWhitespace;
+}
+
+int CandidateWindow::ContentWidth(int maxWidth) {
+  float widest = 0;
+  const int size = static_cast<int>(state_.candidates.size());
+  const int pageStart = size == 0 ? 0 : (state_.candidateIndex / kCandidatePageSize) * kCandidatePageSize;
+  const int count = VisibleCandidateCount(state_);
+  for (int i = 0; i < count; ++i) {
+    const int absolute = pageStart + i;
+    if (absolute >= size) break;
+    const std::wstring line =
+        std::to_wstring(i + 1) + L"  " + Utf8ToWide(state_.candidates[static_cast<size_t>(absolute)].text);
+    widest = std::max(widest, MeasureText(line));
+  }
+  if (ShowsPager(state_)) {
+    const int pages = (size + kCandidatePageSize - 1) / kCandidatePageSize;
+    const int page = state_.candidateIndex / kCandidatePageSize + 1;
+    const std::wstring label = L"上一頁  " + std::to_wstring(page) + L"/" + std::to_wstring(pages) + L"  下一頁";
+    widest = std::max(widest, MeasureText(label));
+  }
+  const int width = static_cast<int>(widest + 0.5f) + kPadding * 2 + 6;
+  const int ceiling = std::max(kMinWidth, maxWidth);
+  return std::max(kMinWidth, std::min(ceiling, width));
+}
+
+void CandidateWindow::DrawTextLine(const std::wstring& text, const RECT& row) {
+  if (!target_ || !format_ || !brush_) return;
+  const float width = static_cast<float>(std::max(1L, row.right - row.left));
+  const float height = static_cast<float>(std::max(1L, row.bottom - row.top));
+  IDWriteTextLayout* layout = CreateLineLayout(text, width, height);
+  if (!layout) return;
+  target_->DrawTextLayout(D2D1::Point2F(static_cast<float>(row.left), static_cast<float>(row.top)), layout, brush_,
+                          D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
+  layout->Release();
 }
 
 namespace {
@@ -82,10 +224,13 @@ void CandidateWindow::Show(const ComposerState& state, const RECT& anchor) {
   EnsureWindow();
   state_ = state;
   modeOnly_ = false;
-  const int rows = std::max(1, std::min(9, static_cast<int>(state.candidates.size())));
-  const int height = kPadding * 2 + rows * kRowHeight;
-  const POINT origin = PlaceCandidateWindow(anchor, kWidth, height);
-  SetWindowPos(hwnd_, HWND_TOPMOST, origin.x, origin.y, kWidth, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  const int rows = VisibleCandidateCount(state);
+  const int height = kPadding * 2 + rows * kRowHeight + (ShowsPager(state) ? kFooterHeight : 0);
+  const RECT work = WorkAreaFor(anchor);
+  const int maxWidth = std::max(kMinWidth, static_cast<int>(work.right - work.left) - 8);
+  const int width = ContentWidth(maxWidth);
+  const POINT origin = PlaceCandidateWindow(anchor, width, height);
+  SetWindowPos(hwnd_, HWND_TOPMOST, origin.x, origin.y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
   InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
@@ -111,38 +256,73 @@ void CandidateWindow::Paint(HDC hdc) {
   GetClientRect(hwnd_, &client);
   FillRect(hdc, &client, reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1));
   SetBkMode(hdc, TRANSPARENT);
-  HFONT font = CreateFontW(20, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                           CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft JhengHei UI");
-  HFONT old = static_cast<HFONT>(SelectObject(hdc, font));
 
-  if (modeOnly_) {
-    const wchar_t* label = state_.mode == "en" ? L"英文" : L"中文";
-    DrawTextW(hdc, label, -1, &client, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-  } else {
-    const int count = std::min(9, static_cast<int>(state_.candidates.size()));
+  if (!modeOnly_) {
+    const int size = static_cast<int>(state_.candidates.size());
+    const int pageStart = (state_.candidateIndex / kCandidatePageSize) * kCandidatePageSize;
+    const int count = VisibleCandidateCount(state_);
     for (int i = 0; i < count; ++i) {
+      const int absolute = pageStart + i;
+      if (absolute >= size) break;
+      if (absolute != state_.candidateIndex) continue;
       RECT row {kPadding, kPadding + i * kRowHeight, client.right - kPadding, kPadding + (i + 1) * kRowHeight};
-      if (i == state_.candidateIndex) {
-        HBRUSH brush = CreateSolidBrush(RGB(232, 240, 254));
-        FillRect(hdc, &row, brush);
-        DeleteObject(brush);
-      }
-      const std::wstring line = std::to_wstring(i + 1) + L"  " + Utf8ToWide(state_.candidates[static_cast<size_t>(i)].text);
-      DrawTextW(hdc, line.c_str(), -1, &row, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+      HBRUSH brush = CreateSolidBrush(RGB(232, 240, 254));
+      FillRect(hdc, &row, brush);
+      DeleteObject(brush);
     }
   }
 
-  SelectObject(hdc, old);
-  DeleteObject(font);
+  if (!EnsureText()) return;
+  target_->BindDC(hdc, &client);
+  target_->BeginDraw();
+  if (modeOnly_) {
+    const wchar_t* label = state_.mode == "en" ? L"英文" : L"中文";
+    format_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+    DrawTextLine(label, client);
+    format_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+  } else {
+    const int size = static_cast<int>(state_.candidates.size());
+    const int pageStart = (state_.candidateIndex / kCandidatePageSize) * kCandidatePageSize;
+    const int count = VisibleCandidateCount(state_);
+    for (int i = 0; i < count; ++i) {
+      const int absolute = pageStart + i;
+      if (absolute >= size) break;
+      RECT row {kPadding, kPadding + i * kRowHeight, client.right - kPadding, kPadding + (i + 1) * kRowHeight};
+      const std::wstring line =
+          std::to_wstring(i + 1) + L"  " + Utf8ToWide(state_.candidates[static_cast<size_t>(absolute)].text);
+      DrawTextLine(line, row);
+    }
+    if (ShowsPager(state_)) {
+      const int pages = (size + kCandidatePageSize - 1) / kCandidatePageSize;
+      const int page = state_.candidateIndex / kCandidatePageSize + 1;
+      RECT footer {kPadding, kPadding + count * kRowHeight, client.right - kPadding,
+                   kPadding + count * kRowHeight + kFooterHeight};
+      format_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+      const std::wstring label = L"上一頁  " + std::to_wstring(page) + L"/" + std::to_wstring(pages) + L"  下一頁";
+      DrawTextLine(label, footer);
+      format_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
+  }
+  target_->EndDraw();
 }
 
 void CandidateWindow::OnClick(int x, int y) {
   if (modeOnly_) return;
-  const int index = (y - kPadding) / kRowHeight;
-  if (index >= 0 && index < std::min(9, static_cast<int>(state_.candidates.size()))) {
+  const int count = VisibleCandidateCount(state_);
+  const int rowsBottom = kPadding + count * kRowHeight;
+  if (ShowsPager(state_) && y >= rowsBottom) {
+    RECT client {};
+    GetClientRect(hwnd_, &client);
+    owner_->PageCandidates(x < client.right / 2 ? -1 : 1);
+    return;
+  }
+  const int row = (y - kPadding) / kRowHeight;
+  if (row < 0 || row >= count) return;
+  const int pageStart = (state_.candidateIndex / kCandidatePageSize) * kCandidatePageSize;
+  const int index = pageStart + row;
+  if (index >= 0 && index < static_cast<int>(state_.candidates.size())) {
     owner_->ChooseCandidate(index);
   }
-  (void)x;
 }
 
 LRESULT CALLBACK CandidateWindow::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {

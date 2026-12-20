@@ -1,31 +1,117 @@
 import { expandMacro } from './macros.js';
 import { hasTone, stripTone } from './bopomofo.js';
+import { DEFAULT_SETTINGS, clampWeight, emptyHabits, hasEmoji, isRareText, type CustomPhrase, type ImeSettings, type UserHabits } from './settings.js';
 import type { Candidate, DictionaryData } from './types.js';
 
 export class Dictionary {
   readonly data: DictionaryData;
   private userFreq = new Map<string, number>();
+  private personalFreq = new Map<string, number>();
+  private baseTotalFreq = 1;
   private totalFreq = 1;
   private totalChars = 1;
   private vocabSize = 1;
+  private settings: ImeSettings = { ...DEFAULT_SETTINGS };
+  private habits: UserHabits = emptyHabits();
+  private custom: CustomPhrase[] = [];
+  private big5 = new Set<string>();
 
   constructor(data: DictionaryData) {
     this.data = data;
-    this.totalFreq = Object.values(data.freq).reduce((sum, value) => sum + value, 0) + Object.keys(data.freq).length;
+    this.baseTotalFreq = Object.values(data.freq).reduce((sum, value) => sum + value, 0) + Object.keys(data.freq).length;
+    this.totalFreq = this.baseTotalFreq;
     this.totalChars = Object.values(data.charFreq ?? {}).reduce((sum, value) => sum + value, 0) + 1;
     this.vocabSize = Math.max(Object.keys(data.charFreq ?? {}).length, 1);
+    this.big5 = new Set([...(data.big5Han ?? '')]);
+    this.refreshPersonalTotal();
+  }
+
+  configure(settings: ImeSettings, habits: UserHabits, custom: CustomPhrase[]): void {
+    this.settings = {
+      ...settings,
+      mcbWeight: clampWeight(settings.mcbWeight, DEFAULT_SETTINGS.mcbWeight),
+      mineWeight: clampWeight(settings.mineWeight, DEFAULT_SETTINGS.mineWeight),
+    };
+    this.habits = habits;
+    this.custom = custom;
+    this.refreshPersonalTotal();
   }
 
   learn(text: string): void {
     this.userFreq.set(text, (this.userFreq.get(text) ?? 0) + 8);
   }
 
+  noteUse(text: string): void {
+    if (!text) return;
+    this.personalFreq.set(text, (this.personalFreq.get(text) ?? 0) + 1);
+    this.refreshPersonalTotal();
+  }
+
+  personalCount(text: string): number {
+    return this.personalFreq.get(text) ?? 0;
+  }
+
+  setPersonalFreq(added: Record<string, number>): void {
+    this.personalFreq = new Map(Object.entries(added).filter(([, count]) => Number.isFinite(count) && count > 0));
+    this.refreshPersonalTotal();
+  }
+
+  private weights(): { mcb: number; mine: number } {
+    let mcb = clampWeight(this.settings.mcbWeight, DEFAULT_SETTINGS.mcbWeight) / 100;
+    let mine = clampWeight(this.settings.mineWeight, DEFAULT_SETTINGS.mineWeight) / 100;
+    if (mcb === 0 && mine === 0) mcb = 1;
+    return { mcb, mine };
+  }
+
+  private refreshPersonalTotal(): void {
+    let added = 0;
+    for (const count of this.personalFreq.values()) added += Math.max(0, count);
+    const { mcb, mine } = this.weights();
+    this.totalFreq = this.baseTotalFreq * mcb + (this.baseTotalFreq + added) * mine;
+    if (this.totalFreq < 1) this.totalFreq = 1;
+  }
+
+  private blendedFreq(text: string, raw: string): number {
+    const base = this.data.freq[raw] ?? this.data.freq[text] ?? 0;
+    const added = this.personalFreq.get(text) ?? this.personalFreq.get(raw) ?? 0;
+    const { mcb, mine } = this.weights();
+    return base * mcb + (base + added) * mine;
+  }
+
+  remember(reading: string, text: string): void {
+    if (this.settings.candidateHabit) {
+      const bucket = this.habits.chars[reading] ?? {};
+      bucket[text] = (bucket[text] ?? 0) + 1;
+      this.habits.chars[reading] = bucket;
+    }
+    if (this.settings.associationHabit && [...text].length > 1) {
+      this.habits.phrases[text] = (this.habits.phrases[text] ?? 0) + 1;
+    }
+    if (this.settings.customHabit && this.custom.some((item) => item.text === text)) {
+      this.habits.custom[text] = (this.habits.custom[text] ?? 0) + 1;
+    }
+  }
+
+  preferredChar(reading: string): string | null {
+    if (!this.settings.candidateHabit) return null;
+    const bucket = this.habits.chars[reading];
+    if (!bucket) return null;
+    let best = '';
+    let count = 0;
+    for (const [text, value] of Object.entries(bucket)) {
+      if ([...text].length !== 1 || value < count) continue;
+      if (value > count || (value === count && text < best)) {
+        best = text;
+        count = value;
+      }
+    }
+    return best || null;
+  }
+
   lookupChars(reading: string, loose = false): string[] {
     if (!reading) return [];
-    if (!loose && (hasTone(reading) || this.data.charsExact[reading]?.length)) {
-      const exact = this.data.charsExact[reading];
-      if (exact?.length) return exact;
-    }
+    if (!loose && hasTone(reading)) return this.data.charsExact[reading] ?? [];
+    if (!loose && this.data.charsExact[reading]?.length) return this.data.charsExact[reading] ?? [];
     return this.data.charsToneless[stripTone(reading)] ?? this.data.charsExact[reading] ?? [];
   }
 
@@ -34,20 +120,37 @@ export class Dictionary {
     if (readings.length === 1) return this.lookupChars(readings[0] ?? '', loose);
     const exactKey = readings.join('-');
     const looseKey = readings.map(stripTone).join('-');
+    let found: string[] = [];
     if (!loose && readings.every((reading) => hasTone(reading) || Boolean(this.data.charsExact[reading]?.length))) {
       const exact = this.data.phrasesExact[exactKey];
-      if (exact?.length) return exact;
+      if (exact?.length) found = exact;
     }
-    return this.data.phrasesToneless[looseKey] ?? this.data.phrasesExact[exactKey] ?? [];
+    if (!found.length) found = this.data.phrasesToneless[looseKey] ?? this.data.phrasesExact[exactKey] ?? [];
+    const extra = this.custom
+      .filter((item) => item.reading === readings.join(' ') || (loose && item.reading.split(' ').map(stripTone).join(' ') === readings.map(stripTone).join(' ')))
+      .map((item) => item.text);
+    return [...extra, ...found].filter((text) => this.matchesMarkedTones(text, readings));
+  }
+
+  private matchesMarkedTones(text: string, readings: string[]): boolean {
+    const chars = [...text];
+    if (chars.length !== readings.length) return true;
+    return readings.every((reading, index) => {
+      if (!hasTone(reading)) return true;
+      return (this.data.charsExact[reading] ?? []).includes(chars[index] ?? '');
+    });
   }
 
   score(text: string, reading = ''): number {
     const raw = text.startsWith('MACRO@') ? text : text;
-    const freq = this.data.freq[raw] ?? this.data.freq[text] ?? 0;
     const user = this.userFreq.get(text) ?? this.userFreq.get(raw) ?? 0;
-    let score = Math.log((freq + 1) / this.totalFreq) + user / 12;
+    let score = Math.log((this.blendedFreq(text, raw) + 1) / this.totalFreq) + user / 12;
     if (reading && this.data.heterophony[text] === reading) score += 0.35;
     if (raw.startsWith('MACRO@')) score += 0.8;
+    if (this.settings.candidateHabit) score += (this.habits.chars[reading]?.[text] ?? 0) * 4;
+    if (this.settings.associationHabit) score += (this.habits.phrases[text] ?? 0) * 4;
+    if (this.settings.customHabit) score += (this.habits.custom[text] ?? 0) * 4;
+    if (this.custom.some((item) => item.text === text)) score += 1.2;
     return score;
   }
 
@@ -81,6 +184,7 @@ export class Dictionary {
     for (const raw of source) {
       const text = raw.startsWith('MACRO@') ? expandMacro(raw) : raw;
       if (!text || seen.has(text)) continue;
+      if (!this.settings.emoji && hasEmoji(text)) continue;
       seen.add(text);
       items.push({ text, reading, score: this.score(raw, readings[0] ?? '') });
     }
@@ -88,12 +192,18 @@ export class Dictionary {
     if (readings.length === 1) {
       for (const text of this.lookupChars(readings[0] ?? '', loose)) {
         if (seen.has(text)) continue;
+        if (!this.settings.emoji && hasEmoji(text)) continue;
         seen.add(text);
         items.push({ text, reading, score: this.score(text, readings[0] ?? '') });
       }
     }
 
     items.sort((a, b) => b.score - a.score || a.text.localeCompare(b.text, 'zh-Hant'));
+    if (!this.settings.rareChars && this.big5.size > 0) {
+      const common = items.filter((item) => !isRareText(item.text, this.big5));
+      const rare = items.filter((item) => isRareText(item.text, this.big5));
+      return [...common, ...rare];
+    }
     return items;
   }
 }

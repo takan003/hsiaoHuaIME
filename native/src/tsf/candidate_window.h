@@ -2,6 +2,8 @@
 
 #include "engine/composer.h"
 
+#include <d2d1.h>
+#include <dwrite.h>
 #include <windows.h>
 
 namespace wanyung {
@@ -24,11 +26,22 @@ class CandidateWindow {
   void EnsureWindow();
   void Paint(HDC hdc);
   void OnClick(int x, int y);
+  bool EnsureText();
+  void ReleaseText();
+  IDWriteTextLayout* CreateLineLayout(const std::wstring& text, float width, float height);
+  float MeasureText(const std::wstring& text);
+  int ContentWidth(int maxWidth);
+  void DrawTextLine(const std::wstring& text, const RECT& row);
 
   TextService* owner_;
   HWND hwnd_ = nullptr;
   ComposerState state_;
   bool modeOnly_ = false;
+  ID2D1Factory* d2d_ = nullptr;
+  IDWriteFactory* write_ = nullptr;
+  ID2D1DCRenderTarget* target_ = nullptr;
+  IDWriteTextFormat* format_ = nullptr;
+  ID2D1SolidColorBrush* brush_ = nullptr;
 };
 
 }  // namespace wanyung

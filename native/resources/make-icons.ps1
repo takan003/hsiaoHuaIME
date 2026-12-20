@@ -90,12 +90,27 @@ function Draw-CenteredGlyph($graphics, [int]$size, [string]$glyph, [System.Drawi
 
 $logoPath = Join-Path $outDir 'logo-flower.png'
 if (-not (Test-Path $logoPath)) { throw "找不到 logo：$logoPath" }
-$logo = [System.Drawing.Image]::FromFile($logoPath)
+$logo = New-Object System.Drawing.Bitmap $logoPath
+$minX = $logo.Width
+$minY = $logo.Height
+$maxX = -1
+$maxY = -1
+for ($y = 0; $y -lt $logo.Height; $y++) {
+  for ($x = 0; $x -lt $logo.Width; $x++) {
+    if ($logo.GetPixel($x, $y).A -lt 16) { continue }
+    if ($x -lt $minX) { $minX = $x }
+    if ($y -lt $minY) { $minY = $y }
+    if ($x -gt $maxX) { $maxX = $x }
+    if ($y -gt $maxY) { $maxY = $y }
+  }
+}
+if ($maxX -lt $minX) { throw 'logo 沒有可見內容' }
+$logoSrc = New-Object System.Drawing.Rectangle $minX, $minY, ($maxX - $minX + 1), ($maxY - $minY + 1)
 $brand = New-IconImages {
   param($graphics, $size)
   $graphics.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
   $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
-  $graphics.DrawImage($logo, 0, 0, $size, $size)
+  $graphics.DrawImage($logo, (New-Object System.Drawing.Rectangle 0, 0, $size, $size), $logoSrc, [System.Drawing.GraphicsUnit]::Pixel)
 }
 
 function New-ModeIcon([string]$glyph) {
@@ -118,4 +133,5 @@ Write-Ico (Join-Path $outDir 'brand.ico') $brand
 Write-Ico (Join-Path $outDir 'mode-zh.ico') (New-ModeIcon '中')
 Write-Ico (Join-Path $outDir 'mode-en.ico') (New-ModeIcon '英')
 $logo.Dispose()
+
 Write-Host "icons ready: $outDir"

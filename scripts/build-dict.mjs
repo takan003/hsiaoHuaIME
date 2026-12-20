@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -114,6 +115,26 @@ for (const line of readLines('BPMFMappings.txt')) {
   addPhraseLm(phrase, Math.max(freq[phrase] ?? 0, 1));
 }
 
+function big5Han() {
+  const script = `
+$enc = [Text.Encoding]::GetEncoding(950, [Text.EncoderFallback]::ExceptionFallback, [Text.DecoderFallback]::ExceptionFallback)
+$ranges = @(@(0x3400,0x4DBF), @(0x4E00,0x9FFF), @(0xF900,0xFAFF), @(0x20000,0x2FA1F), @(0x30000,0x3347F))
+$sb = New-Object System.Text.StringBuilder
+foreach ($range in $ranges) {
+  for ($cp = $range[0]; $cp -le $range[1]; $cp++) {
+    try {
+      $text = [char]::ConvertFromUtf32($cp)
+      [void]$enc.GetBytes($text)
+      [void]$sb.Append($text)
+    } catch {}
+  }
+}
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+[Console]::Out.Write($sb.ToString())
+`;
+  return execFileSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
+}
+
 const dict = {
   version: 2,
   source: 'McBopomofo BPMFBase/BPMFMappings/phrase.occ/Symbols/heterophony1',
@@ -125,6 +146,7 @@ const dict = {
   heterophony,
   charFreq,
   bigram,
+  big5Han: big5Han(),
 };
 
 mkdirSync(outDir, { recursive: true });

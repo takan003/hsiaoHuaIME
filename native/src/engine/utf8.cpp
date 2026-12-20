@@ -68,7 +68,8 @@ bool IsHanChar(const std::string& character) {
   std::string raw;
   if (!DecodeOne(character, index, codepoint, raw) || index != character.size()) return false;
   return (codepoint >= 0x3400 && codepoint <= 0x4DBF) || (codepoint >= 0x4E00 && codepoint <= 0x9FFF) ||
-         (codepoint >= 0xF900 && codepoint <= 0xFAFF) || (codepoint >= 0x20000 && codepoint <= 0x2FA1F);
+         (codepoint >= 0xF900 && codepoint <= 0xFAFF) || (codepoint >= 0x20000 && codepoint <= 0x2FA1F) ||
+         (codepoint >= 0x30000 && codepoint <= 0x3347F);
 }
 
 bool IsHanOnly(const std::string& text) {
@@ -113,6 +114,17 @@ std::wstring Utf8ToWide(const std::string& text) {
   std::wstring wide(length, L'\0');
   MultiByteToWideChar(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), wide.data(), length);
   return wide;
+}
+
+int Utf16Length(const std::string& text) { return static_cast<int>(Utf8ToWide(text).size()); }
+
+int Utf16Offset(const std::string& text, int codePointOffset) {
+  if (codePointOffset <= 0) return 0;
+  const auto chars = Utf8Chars(text);
+  std::string prefix;
+  const int limit = std::min(codePointOffset, static_cast<int>(chars.size()));
+  for (int i = 0; i < limit; ++i) prefix += chars[static_cast<size_t>(i)];
+  return Utf16Length(prefix);
 }
 
 std::string WideToUtf8(const std::wstring& text) {

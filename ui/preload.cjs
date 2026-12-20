@@ -13,4 +13,34 @@ contextBridge.exposeInMainWorld('wanyung', {
   fit(size) {
     ipcRenderer.send('fit', size);
   },
+  loadSettings() {
+    return ipcRenderer.invoke('settings:load');
+  },
+  saveSettings(settings) {
+    return ipcRenderer.invoke('settings:save', settings);
+  },
+  loadPhrases() {
+    return ipcRenderer.invoke('phrases:load');
+  },
+  savePhrases(phrases) {
+    return ipcRenderer.invoke('phrases:save', phrases);
+  },
+  guessReading(text) {
+    return ipcRenderer.invoke('phrases:guess', text);
+  },
+  exportPhrases() {
+    return ipcRenderer.invoke('phrases:export');
+  },
+  importPhrases() {
+    return ipcRenderer.invoke('phrases:import');
+  },
+  freqStatus() {
+    return ipcRenderer.invoke('freq:status');
+  },
+  exportFreq() {
+    return ipcRenderer.invoke('freq:export');
+  },
+  importFreq() {
+    return ipcRenderer.invoke('freq:import');
+  },
 });

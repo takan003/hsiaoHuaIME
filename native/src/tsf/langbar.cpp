@@ -42,7 +42,7 @@ STDMETHODIMP LangBarButton::GetInfo(TF_LANGBARITEMINFO* info) {
   if (!info) return E_INVALIDARG;
   info->clsidService = CLSID_WanYungTextService;
   info->guidItem = GUID_LBI_INPUTMODE;
-  info->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY;
+  info->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY | TF_LBI_STYLE_TEXTCOLORICON;
   info->ulSort = 0;
   wcscpy_s(info->szDescription, L"小花輸入法");
   return S_OK;
@@ -59,15 +59,25 @@ STDMETHODIMP LangBarButton::Show(BOOL) { return S_OK; }
 STDMETHODIMP LangBarButton::GetTooltipString(BSTR* tooltip) {
   if (!tooltip) return E_INVALIDARG;
   const bool english = owner_ && owner_->IsEnglishMode();
-  *tooltip = SysAllocString(english ? L"英文模式，輕按 Shift 或按此切回中文" : L"中文模式，輕按 Shift 或按此切到英文");
+  const bool fullWidth = owner_ && owner_->IsFullWidth();
+  if (english) {
+    *tooltip = SysAllocString(fullWidth ? L"英文全形，Shift+空白切回半形" : L"英文半形，Shift+空白切到全形");
+  } else {
+    *tooltip = SysAllocString(fullWidth ? L"中文全形，Shift+空白切回半形" : L"中文半形，Shift+空白切到全形");
+  }
   return *tooltip ? S_OK : E_OUTOFMEMORY;
 }
 
 STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT pt, const RECT*) {
   if (click == TF_LBI_CLK_RIGHT) {
+    lastRightClickTick_ = GetTickCount();
     ShowInputModeMenu(pt);
+    lastRightClickTick_ = GetTickCount();
     return S_OK;
   }
+  if (click != TF_LBI_CLK_LEFT) return S_OK;
+  if ((GetAsyncKeyState(VK_RBUTTON) & 0x8000) != 0) return S_OK;
+  if (lastRightClickTick_ != 0 && GetTickCount() - lastRightClickTick_ < 800) return S_OK;
   if (owner_) owner_->ToggleInputMode();
   return S_OK;
 }
@@ -86,8 +96,10 @@ STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
 
 STDMETHODIMP LangBarButton::GetIcon(HICON* icon) {
   if (!icon) return E_INVALIDARG;
+  const bool english = owner_ && owner_->IsEnglishMode();
   const int size = GetSystemMetrics(SM_CXSMICON);
-  *icon = static_cast<HICON>(LoadImageW(ModuleInstance(), MAKEINTRESOURCEW(IDI_BRAND), IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+  *icon = static_cast<HICON>(LoadImageW(ModuleInstance(), MAKEINTRESOURCEW(english ? IDI_MODE_EN : IDI_MODE_ZH),
+                                        IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
   return *icon ? S_OK : E_FAIL;
 }
 

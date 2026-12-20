@@ -1,4 +1,4 @@
-export type LayoutId = 'daqian';
+export type LayoutId = 'daqian' | 'eten' | 'hsu' | 'jingye';
 
 export type InputMode = 'zh' | 'en';
 
@@ -15,6 +15,7 @@ export interface Candidate {
   text: string;
   reading: string;
   score: number;
+  start?: number;
 }
 
 export interface SyllableState {
@@ -40,6 +41,7 @@ export interface ComposerState {
   candidateIndex: number;
   candidatesOpen: boolean;
   commit: string;
+  fullWidth: boolean;
 }
 
 export interface DictionaryData {
@@ -52,4 +54,5 @@ export interface DictionaryData {
   heterophony: Record<string, string>;
   charFreq: Record<string, number>;
   bigram: Record<string, number>;
+  big5Han?: string;
 }

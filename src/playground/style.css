@@ -130,9 +130,88 @@ textarea {
   color: white;
 }
 
+.candidates li.pager {
+  cursor: pointer;
+  background: transparent;
+  color: var(--muted);
+}
+
 .help {
   margin-top: 18px;
   padding: 8px 20px 16px;
+}
+
+.symbol-pad {
+  margin-top: 16px;
+  padding: 5px;
+  background: #f7f7f7;
+  border: 1px solid #c8c8c8;
+}
+
+.symbol-pad[data-table="win10"] {
+  width: max-content;
+}
+
+.symbol-pad h2 {
+  margin: 0 0 5px;
+  font-size: 14px;
+}
+
+.symbol-keys,
+.symbol-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.symbol-grid {
+  gap: 2px;
+}
+
+.symbol-keys button,
+.symbol-grid button,
+.symbol-pad select,
+.symbol-switch button {
+  min-width: 36px;
+  min-height: 32px;
+  border: 1px solid #bdbdbd;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.symbol-switch {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.symbol-switch button.active {
+  border-color: #2f6f6f;
+}
+
+.symbol-keys {
+  gap: 3px;
+}
+
+.symbol-keys button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 21px;
+  min-height: 21px;
+  padding: 1px 2px;
+}
+
+.symbol-grid button {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+}
+
+.symbol-cap {
+  color: #008080;
+  font-size: 8px;
 }
 
 .help h2 {

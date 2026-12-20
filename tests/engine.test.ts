@@ -3,6 +3,7 @@ import test from 'node:test';
 import { Composer } from '../src/engine/composer.js';
 import { loadDictionaryFromDisk } from '../src/engine/load-node.js';
 import { mapKey } from '../src/engine/layout.js';
+import { DEFAULT_SETTINGS, emptyHabits } from '../src/engine/settings.js';
 import { SyllableBuilder } from '../src/engine/bopomofo.js';
 
 const dict = loadDictionaryFromDisk();
@@ -47,6 +48,30 @@ test('tone-optional conversion still reaches 你好', () => {
   composer.handleKey({ key: ' ' });
   const state = composer.getState();
   assert.equal(state.converted, '你好');
+});
+
+test('marked tones reject characters with a different tone', () => {
+  const composer = new Composer(dict);
+  type(composer, ['f', 'u', '/', '3', 'r', 'u', ',', '3', 'v', 'u', ' ']);
+  const state = composer.getState();
+  assert.equal(state.syllables[0]?.reading, 'ㄑㄧㄥˇ');
+  assert.equal(state.syllables[1]?.reading, 'ㄐㄧㄝˇ');
+  assert.notEqual(state.converted, '清潔西');
+  const chars = [...state.converted];
+  assert.equal(dict.lookupChars('ㄑㄧㄥˇ').includes(chars[0] ?? ''), true);
+  assert.equal(dict.lookupChars('ㄐㄧㄝˇ').includes(chars[1] ?? ''), true);
+  assert.equal(dict.lookupChars('ㄒㄧ').includes(chars[2] ?? ''), true);
+});
+
+test('bare tone keys commit the tone mark', () => {
+  const composer = new Composer(dict);
+  assert.equal(composer.handleKey({ key: '3' }).commit, 'ˇ');
+  assert.equal(composer.handleKey({ key: '6' }).commit, 'ˊ');
+  assert.equal(composer.handleKey({ key: '4' }).commit, 'ˋ');
+  assert.equal(composer.handleKey({ key: '7' }).commit, '˙');
+  type(composer, ['s', 'u', '3']);
+  composer.handleKey({ key: '3' });
+  assert.equal(composer.getState().composition, '你ˇ');
 });
 
 test('shift tap toggles English mode', () => {
@@ -112,6 +137,32 @@ test('shift backspace deletes the converted character', () => {
   assert.equal(state.preedit, '');
 });
 
+test('ctrl backspace restores zhuyin and then deletes symbols', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  assert.equal(composer.getState().converted, '你');
+  composer.handleKey({ key: 'Backspace', ctrl: true });
+  const restored = composer.getState();
+  assert.equal(restored.converted, '');
+  assert.equal(restored.preedit, 'ㄋㄧˇ');
+  composer.handleKey({ key: 'Backspace', ctrl: true });
+  assert.equal(composer.getState().preedit, 'ㄋㄧˉ');
+});
+
+test('shift space toggles fullwidth letters', () => {
+  const composer = new Composer(dict);
+  const toggled = composer.handleKey({ key: ' ', shift: true });
+  assert.equal(toggled.fullWidth, true);
+  composer.handleKey({ key: 'Shift', shift: true });
+  composer.handleKeyUp({ key: 'Shift' });
+  const typed = composer.handleKey({ key: 'a' });
+  assert.equal(typed.commit, 'ａ');
+  composer.handleKey({ key: ' ', shift: true });
+  const half = composer.handleKey({ key: 'b' });
+  assert.equal(half.commit, 'b');
+  assert.equal(half.fullWidth, false);
+});
+
 test('releasing shift after shift backspace keeps Chinese mode', () => {
   const composer = new Composer(dict);
   type(composer, ['s', 'u', '3']);
@@ -124,6 +175,32 @@ test('releasing shift after shift backspace keeps Chinese mode', () => {
   assert.equal(state.composition, '');
 });
 
+test('custom symbol hotkey inserts the chosen symbol', () => {
+  const composer = new Composer(dict);
+  composer.configure({
+    layout: 'daqian',
+    emoji: true,
+    rareChars: true,
+    candidateHabit: false,
+    association: 'forward',
+    associationHabit: false,
+    customHabit: false,
+    phraseCandidates: true,
+    mcbWeight: 40,
+    mineWeight: 60,
+    hotkeys: {
+      toggleMode: 'Shift',
+      openCandidates: 'ArrowDown',
+      punctuationMenu: '`',
+      restoreZhuyin: 'Ctrl+Backspace',
+      fullWidth: 'Shift+Space',
+    },
+    symbolHotkeys: [{ chord: 'Ctrl+9', symbol: '★' }],
+  }, { chars: {}, phrases: {}, custom: {} }, []);
+  const state = composer.handleKey({ key: '9', ctrl: true });
+  assert.equal(state.commit, '★');
+});
+
 test('ctrl comma stays inside the composition', () => {
   const composer = new Composer(dict);
   type(composer, ['s', 'u', '3']);
@@ -133,6 +210,12 @@ test('ctrl comma stays inside the composition', () => {
   assert.equal(marked.composition, '你，');
   type(composer, ['c', 'l', '3']);
   assert.equal(composer.getState().composition, '你，好');
+});
+
+test('ctrl ] inserts a closing quote', () => {
+  const composer = new Composer(dict);
+  const marked = composer.handleKey({ key: ']', ctrl: true });
+  assert.equal(marked.commit, '」');
 });
 
 test('ctrl L inserts a fullwidth colon', () => {
@@ -190,6 +273,35 @@ test('inserts a literal number in the middle of composition', () => {
   assert.equal(composer.getState().composition, '你1好');
 });
 
+test('literal numpad symbols stay inside the composition', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  composer.handleKey({ key: '.', literal: true });
+  composer.handleKey({ key: '*', literal: true });
+  composer.handleKey({ key: '+', literal: true });
+  composer.handleKey({ key: '-', literal: true });
+  composer.handleKey({ key: '/', literal: true });
+  const state = composer.getState();
+  assert.equal(state.commit, '');
+  assert.equal(state.composing, true);
+  assert.equal(state.composition, '你.*+-/');
+});
+
+test('home moves to the first character so it can be reselected', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3', 'c', 'l', '3']);
+  composer.handleKey({ key: 'Home' });
+  const moved = composer.getState();
+  assert.equal(moved.caret, 0);
+  assert.equal(moved.composition, '你好');
+  composer.handleKey({ key: 'ArrowDown' });
+  const opened = composer.getState();
+  assert.equal(opened.candidatesOpen, true);
+  assert.equal(opened.targetText, '你');
+  composer.handleKey({ key: 'End' });
+  assert.equal(composer.getState().caret, 2);
+});
+
 test('candidate selection uses the character after the caret', () => {
   const composer = new Composer(dict);
   type(composer, ['s', 'u', '3', 'c', 'l', '3']);
@@ -206,3 +318,233 @@ test('candidate selection uses the character after the caret', () => {
   assert.equal(state.candidatesOpen, true);
   assert.equal(state.targetText, '你');
 });
+
+test('candidate list pages past the first nine homophones', () => {
+  const composer = new Composer(dict);
+  composer.handleKey({ key: 'u' });
+  composer.handleKey({ key: 'ArrowDown' });
+  const opened = composer.getState();
+  assert.equal(opened.candidatesOpen, true);
+  assert.ok(opened.candidates.length > 9);
+  const tenth = opened.candidates[9]?.text;
+  assert.ok(tenth);
+  composer.handleKey({ key: 'PageDown' });
+  const paged = composer.getState();
+  assert.equal(paged.candidatesOpen, true);
+  assert.equal(paged.candidateIndex, 9);
+  composer.handleKey({ key: '1' });
+  assert.equal(composer.getState().composition, tenth);
+});
+
+test('arrow keys move within the current candidate page', () => {
+  const composer = new Composer(dict);
+  composer.handleKey({ key: 'u' });
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().candidateIndex, 0);
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().candidatesOpen, true);
+  assert.equal(composer.getState().candidateIndex, 1);
+  composer.handleKey({ key: 'ArrowUp' });
+  assert.equal(composer.getState().candidateIndex, 0);
+  composer.handleKey({ key: ' ' });
+  assert.equal(composer.getState().candidateIndex, 9);
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().candidateIndex, 10);
+  composer.handleKey({ key: 'ArrowUp' });
+  assert.equal(composer.getState().candidateIndex, 9);
+  const eleventh = composer.getState().candidates[10]?.text;
+  composer.handleKey({ key: 'ArrowDown' });
+  composer.handleKey({ key: 'Enter' });
+  assert.equal(composer.getState().composition, eleventh);
+});
+
+test('left and right arrows turn candidate pages', () => {
+  const composer = new Composer(dict);
+  composer.handleKey({ key: 'u' });
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().candidateIndex, 0);
+  composer.handleKey({ key: 'ArrowRight' });
+  assert.equal(composer.getState().candidatesOpen, true);
+  assert.equal(composer.getState().candidateIndex, 9);
+  composer.handleKey({ key: 'ArrowLeft' });
+  assert.equal(composer.getState().candidateIndex, 0);
+});
+
+test('emoji candidates stay inside the composition', () => {
+  const composer = new Composer(dict);
+  for (const key of ['1', 'j', '4']) composer.handleKey({ key });
+  composer.handleKey({ key: 'ArrowDown' });
+  const opened = composer.getState();
+  const simple = opened.candidates.findIndex((item) => item.text === '🤞');
+  assert.ok(simple >= 0);
+  composer.chooseCandidate(simple);
+  assert.equal(composer.getState().composition, '🤞');
+  assert.equal(composer.getState().commit, '');
+
+  const joined = new Composer(dict);
+  for (const key of ['1', 'j', '4']) joined.handleKey({ key });
+  joined.handleKey({ key: 'ArrowDown' });
+  const zwj = joined.getState().candidates.findIndex((item) => item.text === '🙅‍♀️');
+  assert.ok(zwj >= 0);
+  joined.chooseCandidate(zwj);
+  assert.equal(joined.getState().composition, '🙅‍♀️');
+  assert.equal(joined.getState().commit, '');
+});
+
+test('punctuation list can page to symbols after the first nine', () => {
+  const composer = new Composer(dict);
+  composer.handleKey({ key: '`' });
+  const opened = composer.getState();
+  assert.ok(opened.candidates.length > 9);
+  const tenth = opened.candidates[9]?.text;
+  composer.handleKey({ key: 'PageDown' });
+  const committed = composer.handleKey({ key: '1' });
+  assert.equal(committed.commit, tenth);
+});
+
+test('alternate layouts type the same syllable', () => {
+  assert.equal(mapKey('eten', 'n'), 'ㄋ');
+  assert.equal(mapKey('eten', 'e'), 'ㄧ');
+  assert.equal(mapKey('jingye', 'd'), 'ㄋ');
+  assert.equal(mapKey('jingye', '-'), 'ㄧ');
+  assert.equal(mapKey('hsu', 'n'), 'ㄋ');
+  assert.equal(mapKey('hsu', 'e', { initial: 'ㄋ', medial: '', final: '', tone: '' }), 'ㄧ');
+
+  const eten = new Composer(dict);
+  eten.configure({ ...DEFAULT_SETTINGS, layout: 'eten' }, emptyHabits(), []);
+  for (const key of ['n', 'e', '3']) eten.handleKey({ key });
+  assert.equal(eten.getState().composition, '你');
+
+  const jingye = new Composer(dict);
+  jingye.configure({ ...DEFAULT_SETTINGS, layout: 'jingye' }, emptyHabits(), []);
+  for (const key of ['d', '-', 'a']) jingye.handleKey({ key });
+  assert.equal(jingye.getState().composition, '你');
+
+  const hsu = new Composer(dict);
+  hsu.configure({ ...DEFAULT_SETTINGS, layout: 'hsu' }, emptyHabits(), []);
+  for (const key of ['n', 'e', 'f']) hsu.handleKey({ key });
+  assert.equal(hsu.getState().composition, '你');
+});
+
+test('emoji and rare characters follow candidate settings', () => {
+  const hidden = new Composer(dict);
+  hidden.configure({ ...DEFAULT_SETTINGS, emoji: false }, emptyHabits(), []);
+  for (const key of ['1', 'j', '4']) hidden.handleKey({ key });
+  hidden.handleKey({ key: 'ArrowDown' });
+  assert.equal(hidden.getState().candidates.some((item) => item.text === '🤞'), false);
+
+  const shown = new Composer(dict);
+  for (const key of ['1', 'j', '4']) shown.handleKey({ key });
+  shown.handleKey({ key: 'ArrowDown' });
+  assert.equal(shown.getState().candidates.some((item) => item.text === '🤞'), true);
+
+  const rareLast = new Composer(dict);
+  rareLast.configure({ ...DEFAULT_SETTINGS, rareChars: false }, emptyHabits(), []);
+  rareLast.handleKey({ key: 'u' });
+  rareLast.handleKey({ key: 'ArrowDown' });
+  const texts = rareLast.getState().candidates.map((item) => item.text);
+  const rareAt = texts.findIndex((text) => [...text].some((character) => (character.codePointAt(0) ?? 0) > 0xffff));
+  const commonAt = texts.findIndex((text) => text === '一');
+  assert.ok(commonAt >= 0);
+  if (rareAt >= 0) assert.ok(rareAt > commonAt);
+});
+
+test('candidate habit prefers the character the user chose', () => {
+  const habits = emptyHabits();
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, candidateHabit: true, association: 'off' }, habits, []);
+  composer.handleKey({ key: 'u' });
+  composer.handleKey({ key: '3' });
+  composer.handleKey({ key: 'ArrowDown' });
+  const index = composer.getState().candidates.findIndex((item) => item.text === '已');
+  assert.ok(index >= 0);
+  composer.chooseCandidate(index);
+  composer.handleKey({ key: 'Enter' });
+
+  const again = new Composer(dict);
+  again.configure({ ...DEFAULT_SETTINGS, candidateHabit: true, association: 'off' }, habits, []);
+  again.handleKey({ key: 'u' });
+  again.handleKey({ key: '3' });
+  assert.equal(again.getState().composition, '已');
+  again.handleKey({ key: 'ArrowDown' });
+  assert.equal(again.getState().candidates[0]?.text, '已');
+});
+
+test('phrase candidates can be hidden from the candidate menu', () => {
+  const shown = new Composer(dict);
+  type(shown, ['s', 'u', '3', 'c', 'l', '3']);
+  shown.handleKey({ key: 'ArrowDown' });
+  const firstPage = shown.getState().candidates.slice(0, 9).map((item) => item.text);
+  assert.equal(firstPage.includes('你好'), true);
+  const phraseIndex = shown.getState().candidates.findIndex((item) => item.text === '你好');
+  shown.chooseCandidate(phraseIndex);
+  assert.equal(shown.getState().composition, '你好');
+
+  const hidden = new Composer(dict);
+  hidden.configure({ ...DEFAULT_SETTINGS, phraseCandidates: false }, emptyHabits(), []);
+  type(hidden, ['s', 'u', '3', 'c', 'l', '3']);
+  hidden.handleKey({ key: 'ArrowLeft' });
+  hidden.handleKey({ key: 'ArrowLeft' });
+  hidden.handleKey({ key: 'ArrowDown' });
+  const texts = hidden.getState().candidates.map((item) => item.text);
+  assert.equal(texts.some((text) => [...text].length > 1 && /^\p{Script=Han}+$/u.test(text)), false);
+  assert.equal(texts.includes('你'), true);
+});
+
+test('personal frequency starts from the dictionary and rises after commit', () => {
+  const personal = loadDictionaryFromDisk();
+  const before = personal.score('你好');
+  const composer = new Composer(personal);
+  type(composer, ['s', 'u', '3', 'c', 'l', '3']);
+  composer.handleKey({ key: 'Enter' });
+  assert.equal(personal.personalCount('你'), 1);
+  assert.equal(personal.personalCount('好'), 1);
+  assert.equal(personal.personalCount('你好'), 1);
+  assert.equal(personal.score('你好') > before, true);
+
+  personal.setPersonalFreq({ 你好: 40 });
+  assert.equal(personal.personalCount('你好'), 40);
+  assert.equal(personal.score('你好') > before, true);
+});
+
+test('frequency weights can prefer a personal phrase', () => {
+  const personal = loadDictionaryFromDisk();
+  personal.configure({ ...DEFAULT_SETTINGS, mcbWeight: 0, mineWeight: 100 }, emptyHabits(), []);
+  const before = personal.candidatesFor(['ㄘㄜˋ', 'ㄕˋ']).map((item) => item.text);
+  personal.setPersonalFreq({ 策士: 5000 });
+  personal.configure({ ...DEFAULT_SETTINGS, mcbWeight: 0, mineWeight: 100 }, emptyHabits(), []);
+  const after = personal.candidatesFor(['ㄘㄜˋ', 'ㄕˋ']).map((item) => item.text);
+  assert.equal(before[0], '測試');
+  assert.equal(after[0], '策士');
+});
+
+test('manual selection stays fixed when later context reconverts', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'backward-then-forward' }, emptyHabits(), []);
+  type(composer, ['t', ';', '6', 'm', '/', '4', 'h', '6', 'm', '3']);
+  const before = composer.getState().converted;
+  composer.handleKey({ key: 'Home' });
+  composer.handleKey({ key: 'ArrowRight' });
+  composer.handleKey({ key: 'ArrowDown' });
+  const target = composer.getState().targetText;
+  const alt = composer.getState().candidates.find((item) => [...item.text].length === 1 && item.text !== target);
+  assert.ok(alt);
+  composer.chooseCandidate(composer.getState().candidates.findIndex((item) => item.text === alt.text));
+  const after = composer.getState().converted;
+  assert.equal(after[0], before[0]);
+  assert.equal(after[1], alt.text);
+  type(composer, ['2', 'k', '7']);
+  assert.equal(composer.getState().converted[0], before[0]);
+  assert.equal(composer.getState().converted[1], alt.text);
+});
+
+test('custom phrases appear in candidates', () => {
+  const composer = new Composer(dict);
+  composer.configure(DEFAULT_SETTINGS, emptyHabits(), [{ text: '小花詞', reading: 'ㄒㄧㄠˇ ㄏㄨㄚ' }]);
+  for (const key of ['v', 'u', 'l', '3', 'c', 'j', '8']) composer.handleKey({ key });
+  composer.handleKey({ key: 'ArrowLeft' });
+  composer.handleKey({ key: 'ArrowLeft' });
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().candidates.some((item) => item.text === '小花詞'), true);
+});
+

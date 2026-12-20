@@ -4,7 +4,7 @@
 
 The files under `data/vendor/mcbopomofo/` come from
 [McBopomofo](https://github.com/openvanilla/McBopomofo) and are used as the
-phonetic dictionary and phrase corpus for wanYung.
+phonetic dictionary and phrase corpus for 小花輸入法 HSIAO HUA IME.
 
 McBopomofo is MIT-licensed:
 

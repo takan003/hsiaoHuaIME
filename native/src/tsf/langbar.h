@@ -41,6 +41,7 @@ class LangBarButton : public ITfLangBarItemButton, public ITfSource {
   LONG refCount_ = 1;
   TextService* owner_;
   std::vector<ITfLangBarItemSink*> sinks_;
+  DWORD lastRightClickTick_ = 0;
 };
 
 }  // namespace wanyung
