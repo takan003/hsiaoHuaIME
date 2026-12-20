@@ -10,7 +10,8 @@ namespace wanyung {
 namespace {
 
 constexpr wchar_t kClassName[] = L"HsiaoHuaSymbolWindow";
-constexpr wchar_t kTitle[] = L"致敬Windows標點符號表";
+constexpr wchar_t kWin10Title[] = L"致敬windows標點符號小鍵盤";
+constexpr wchar_t kWin11Title[] = L"致敬Windows標點符號表";
 constexpr int kPad = 5;
 constexpr int kTitleH = 16;
 constexpr int kWin10Gap = 2;
@@ -164,7 +165,7 @@ SymbolWindow::~SymbolWindow() {
 void SymbolWindow::EnsureWindow() {
   if (hwnd_) return;
   RegisterSymbolClass();
-  hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, kClassName, kTitle,
+  hwnd_ = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, kClassName, kWin11Title,
                           WS_POPUP | WS_BORDER, 0, 0, 380, 146, nullptr, nullptr, ModuleInstance(),
                           this);
 }
@@ -238,6 +239,7 @@ void SymbolWindow::Place() {
 void SymbolWindow::Show(const std::string& table, const RECT& anchor) {
   EnsureWindow();
   table_ = table == "win11" ? "win11" : "win10";
+  SetWindowTextW(hwnd_, table_ == "win10" ? kWin10Title : kWin11Title);
   category_ = 0;
   categoryOpen_ = false;
   anchor_ = anchor;
@@ -394,8 +396,8 @@ void SymbolWindow::Paint(HDC hdc) {
   FillRect(hdc, &client, background);
   DeleteObject(background);
 
-  DrawLabel(hdc, RECT{kPad, kPad, client.right - kPad - 18, kPad + kTitleH}, kTitle, RGB(20, 20, 20),
-            14, DT_LEFT | DT_VCENTER);
+  DrawLabel(hdc, RECT{kPad, kPad, client.right - kPad - 18, kPad + kTitleH},
+            table_ == "win10" ? kWin10Title : kWin11Title, RGB(20, 20, 20), 14, DT_LEFT | DT_VCENTER);
   DrawLabel(hdc, hits_.front().rect, L"×", RGB(20, 20, 20), table_ == "win10" ? 12 : 16, DT_CENTER | DT_VCENTER);
 
   if (table_ == "win10") {

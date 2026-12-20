@@ -131,7 +131,7 @@ function renderSymbolPad(): void {
     symbolTableOpen = true;
     return;
   }
-  title.textContent = '致敬Windows標點符號表';
+  title.textContent = '致敬windows標點符號小鍵盤';
   const keys = document.createElement('div');
   keys.className = 'symbol-keys';
   for (const [key, symbol] of Object.entries(WIN10_SYMBOLS)) {
