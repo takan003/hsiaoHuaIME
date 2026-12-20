@@ -309,6 +309,64 @@ int wmain(int argc, wchar_t** argv) {
       }
     }
     {
+      wanyung::Composer composer(&dict);
+      composer.HandleKey(wanyung::KeyEvent{"u"});
+      composer.HandleKey(wanyung::KeyEvent{"ArrowDown"});
+      const auto& candidates = composer.State().candidates;
+      bool readingOnFirstPage = false;
+      const int limit = std::min(9, static_cast<int>(candidates.size()));
+      for (int i = 0; i < limit; ++i) {
+        if (candidates[static_cast<size_t>(i)].text == "ㄧˉ") readingOnFirstPage = true;
+      }
+      if (candidates.size() <= 9 || !readingOnFirstPage) {
+        failures += Fail("reading candidate", readingOnFirstPage ? "only one page" : "missing", "ㄧˉ on page 1");
+      } else {
+        int index = -1;
+        for (int i = 0; i < static_cast<int>(candidates.size()); ++i) {
+          if (candidates[static_cast<size_t>(i)].text == "ㄧˉ") index = i;
+        }
+        composer.ChooseCandidate(index);
+        if (composer.State().composition != "ㄧˉ") {
+          failures += Fail("reading choice", composer.State().composition, "ㄧˉ");
+        }
+      }
+    }
+    {
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"2", "u", "4"});
+      wanyung::KeyEvent digit;
+      digit.key = "1";
+      digit.literal = true;
+      composer.HandleKey(digit);
+      if (composer.State().composition != "第1") {
+        failures += Fail("ordinal digit", composer.State().composition, "第1");
+      }
+      composer.HandleKey(wanyung::KeyEvent{"Home"});
+      composer.HandleKey(wanyung::KeyEvent{"ArrowDown"});
+      if (composer.State().candidates.empty() || composer.State().candidates.front().text != "第") {
+        failures += Fail("ordinal candidate", composer.State().candidates.empty() ? "" : composer.State().candidates.front().text, "第");
+      }
+      wanyung::Composer chinese(&dict);
+      TypeKeys(chinese, {"2", "u", "4", "-", "4"});
+      if (chinese.State().composition != "第二") {
+        failures += Fail("ordinal chinese", chinese.State().composition, "第二");
+      }
+      wanyung::Composer formal(&dict);
+      TypeKeys(formal, {"2", "u", "4"});
+      formal.InsertPaste("壹");
+      if (formal.State().composition != "第壹") {
+        failures += Fail("ordinal formal", formal.State().composition, "第壹");
+      }
+    }
+    {
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"s", "u", "3"});
+      const auto& pasted = composer.InsertPaste("ABC");
+      if (pasted.composition != "你ABC" || !pasted.commit.empty() || !pasted.composing) {
+        failures += Fail("paste mix", pasted.composition + pasted.commit, "你ABC");
+      }
+    }
+    {
       const std::wstring dir = wanyung::UserDataDir();
       std::ofstream out(dir + L"\\settings.json", std::ios::binary);
       out << "{\"symbolHotkeys\":[{\"chord\":\"Ctrl+]\",\"symbol\":\"」\"},{\"chord\":\"Ctrl+9\",\"symbol\":\"★\"}]}";

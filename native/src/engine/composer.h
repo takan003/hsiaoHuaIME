@@ -51,6 +51,7 @@ class Composer {
   void ToggleMode();
   void ResetComposition();
   const ComposerState& InsertSymbol(const std::string& text);
+  const ComposerState& InsertPaste(const std::string& text);
 
  private:
   struct Slot {
@@ -72,6 +73,8 @@ class Composer {
   double ContextScore(const std::string& prev, const std::string& text, int end) const;
   void ApplyCharacterHabit();
   void OpenCandidates();
+  void ApplyOrdinalDi();
+  void PlaceReadingOnFirstPage();
   void OpenPunctuation();
   void MoveCandidate(int delta);
   void MoveCandidateOnPage(int delta);

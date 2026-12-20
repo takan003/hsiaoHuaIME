@@ -538,6 +538,52 @@ test('manual selection stays fixed when later context reconverts', () => {
   assert.equal(composer.getState().converted[1], alt.text);
 });
 
+test('reading stays on the first candidate page', () => {
+  const composer = new Composer(dict);
+  composer.handleKey({ key: 'u' });
+  composer.handleKey({ key: 'ArrowDown' });
+  const state = composer.getState();
+  assert.equal(state.candidates.length > 9, true);
+  assert.equal(state.candidates.slice(0, 9).some((item) => item.text === 'ㄧˉ'), true);
+  const index = state.candidates.findIndex((item) => item.text === 'ㄧˉ');
+  composer.chooseCandidate(index);
+  assert.equal(composer.getState().composition, 'ㄧˉ');
+});
+
+test('di becomes 第 before numerals', () => {
+  const composer = new Composer(dict);
+  composer.configure(
+    { ...DEFAULT_SETTINGS, candidateHabit: true },
+    { ...emptyHabits(), chars: { 'ㄉㄧˋ': { 弟: 9 } } },
+    [],
+  );
+  type(composer, ['2', 'u', '4']);
+  assert.equal(composer.getState().converted, '弟');
+  composer.handleKey({ key: '1', literal: true });
+  assert.equal(composer.getState().composition, '第1');
+  composer.handleKey({ key: 'Home' });
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().candidates[0]?.text, '第');
+
+  const chinese = new Composer(dict);
+  type(chinese, ['2', 'u', '4', '-', '4']);
+  assert.equal(chinese.getState().converted, '第二');
+
+  const formal = new Composer(dict);
+  type(formal, ['2', 'u', '4']);
+  formal.insertPaste('壹');
+  assert.equal(formal.getState().composition, '第壹');
+});
+
+test('paste stays inside the composition', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  const state = composer.insertPaste('ABC');
+  assert.equal(state.composition, '你ABC');
+  assert.equal(state.commit, '');
+  assert.equal(state.composing, true);
+});
+
 test('custom phrases appear in candidates', () => {
   const composer = new Composer(dict);
   composer.configure(DEFAULT_SETTINGS, emptyHabits(), [{ text: '小花詞', reading: 'ㄒㄧㄠˇ ㄏㄨㄚ' }]);

@@ -195,11 +195,15 @@ function onKey(event: KeyboardEvent, up = false): void {
     literal: event.code.startsWith('Numpad'),
   };
   const state = up ? composer.handleKeyUp(payload) : composer.handleKey(payload);
+  const pasteChord =
+    state.composing &&
+    ((event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === 'v') ||
+      (event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && event.key === 'Insert'));
   const swallow =
     event.key === 'Shift' ||
     state.composing ||
     Boolean(state.commit) ||
-    event.ctrlKey ||
+    (event.ctrlKey && !pasteChord) ||
     ['Backspace', 'Enter', 'Escape', ' ', 'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'PageDown', 'PageUp', 'Home', 'End'].includes(event.key);
   if (!up && swallow && event.key !== 'Tab') event.preventDefault();
   apply(state);
@@ -207,5 +211,12 @@ function onKey(event: KeyboardEvent, up = false): void {
 
 editor.addEventListener('keydown', (event) => onKey(event));
 editor.addEventListener('keyup', (event) => onKey(event, true));
+editor.addEventListener('paste', (event) => {
+  if (!composer.getState().composing) return;
+  const text = event.clipboardData?.getData('text/plain') ?? '';
+  if (!text) return;
+  event.preventDefault();
+  apply(composer.insertPaste(text));
+});
 editor.focus();
 render(composer.getState());

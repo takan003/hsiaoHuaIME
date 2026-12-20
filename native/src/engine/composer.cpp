@@ -17,6 +17,33 @@ bool IsAsciiLetter(const std::string& key) {
 
 bool IsDigit19(const std::string& key) { return key.size() == 1 && key[0] >= '1' && key[0] <= '9'; }
 
+bool StartsWithNumeral(const std::string& text) {
+  const auto chars = Utf8Chars(text);
+  if (chars.empty()) return false;
+  const std::string& first = chars.front();
+  if (first.size() == 1 && first[0] >= '0' && first[0] <= '9') return true;
+  static const char* kNumerals[] = {"０", "１", "２", "３", "４", "５", "６", "７", "８", "９", "零", "〇", "一", "二",
+                                    "三", "四", "五", "六", "七", "八", "九", "十", "百", "千", "萬", "億", "兩", "壹",
+                                    "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖", "拾", "佰", "仟"};
+  for (const char* numeral : kNumerals) {
+    if (first == numeral) return true;
+  }
+  return false;
+}
+
+bool IsReadingCandidate(const std::string& text) {
+  const auto chars = Utf8Chars(text);
+  if (chars.empty()) return false;
+  for (const auto& character : chars) {
+    const unsigned char lead = static_cast<unsigned char>(character[0]);
+    const bool bopomofo = character.size() == 3 && lead == 0xE3 &&
+                          (static_cast<unsigned char>(character[1]) == 0x84 || static_cast<unsigned char>(character[1]) == 0x85);
+    const bool tone = character == "ˊ" || character == "ˇ" || character == "ˋ" || character == "˙" || character == "ˉ";
+    if (!bopomofo && !tone) return false;
+  }
+  return true;
+}
+
 std::string ChordOf(const KeyEvent& event) {
   std::string chord;
   if (event.ctrl) chord += "Ctrl+";
@@ -343,6 +370,8 @@ void Composer::ChooseCandidate(int index) {
     return;
   }
 
+  const bool readingChoice = IsReadingCandidate(chosen.text);
+
   const int start = chosen.start >= 0 ? chosen.start : TargetIndex();
   int span = 0;
   for (const auto& part : chosen.reading) {
@@ -370,9 +399,12 @@ void Composer::ChooseCandidate(int index) {
   if (!splitAcrossSlots) {
     slots_[static_cast<size_t>(start)].text = chosen.text;
     slots_[static_cast<size_t>(start)].locked = true;
+    if (readingChoice) slots_[static_cast<size_t>(start)].literal = true;
     if (end > start + 1) slots_.erase(slots_.begin() + start + 1, slots_.begin() + end);
-    dict_->Learn(chosen.text);
-    dict_->Remember(chosen.reading, chosen.text);
+    if (!readingChoice) {
+      dict_->Learn(chosen.text);
+      dict_->Remember(chosen.reading, chosen.text);
+    }
     candidatesOpen_ = false;
     candidates_.clear();
     ConvertUnlocked();
@@ -549,6 +581,7 @@ void Composer::ConvertUnlocked() {
     index = end;
   }
   slots_ = std::move(rebuilt);
+  ApplyOrdinalDi();
 }
 
 double Composer::ContextScore(const std::string& prev, const std::string& text, int end) const {
@@ -802,9 +835,44 @@ void Composer::OpenCandidates() {
   if (!chars.empty()) candidates_.push_back(chars.front());
   candidates_.insert(candidates_.end(), phrases.begin(), phrases.end());
   if (chars.size() > 1) candidates_.insert(candidates_.end(), chars.begin() + 1, chars.end());
+  if (cursor_ + 1 < static_cast<int>(slots_.size()) && StartsWithNumeral(slots_[static_cast<size_t>(cursor_ + 1)].text)) {
+    const auto ordinal = std::find_if(candidates_.begin(), candidates_.end(), [](const Candidate& item) { return item.text == "第"; });
+    if (ordinal != candidates_.end()) {
+      Candidate chosen = *ordinal;
+      candidates_.erase(ordinal);
+      candidates_.insert(candidates_.begin(), chosen);
+    }
+  }
+  PlaceReadingOnFirstPage();
   candidatesOpen_ = !candidates_.empty();
   candidateIndex_ = 0;
   punctuationOpen_ = false;
+}
+
+void Composer::ApplyOrdinalDi() {
+  for (size_t i = 0; i + 1 < slots_.size(); ++i) {
+    Slot& slot = slots_[i];
+    if (slot.locked || slot.literal) continue;
+    const std::string& reading = slot.builder.Reading();
+    if (reading != "ㄉㄧˋ" && !(slot.loose && StripTone(reading) == "ㄉㄧ")) continue;
+    if (!StartsWithNumeral(slots_[i + 1].text)) continue;
+    const auto options = dict_->LookupChars(reading, slot.loose);
+    if (std::find(options.begin(), options.end(), "第") != options.end()) slot.text = "第";
+  }
+}
+
+void Composer::PlaceReadingOnFirstPage() {
+  if (cursor_ < 0 || cursor_ >= static_cast<int>(slots_.size())) return;
+  const Slot& slot = slots_[static_cast<size_t>(cursor_)];
+  if (slot.literal) return;
+  const std::string reading = DisplayReading(slot.builder.Reading());
+  if (reading.empty()) return;
+  const auto existing = std::find_if(candidates_.begin(), candidates_.end(), [&](const Candidate& item) { return item.text == reading; });
+  if (existing != candidates_.end() && existing - candidates_.begin() < kCandidatePageSize) return;
+  Candidate item{reading, slot.builder.Reading(), 0, cursor_};
+  if (existing != candidates_.end()) candidates_.erase(existing);
+  const size_t index = std::min(candidates_.size(), static_cast<size_t>(kCandidatePageSize - 1));
+  candidates_.insert(candidates_.begin() + static_cast<std::ptrdiff_t>(index), item);
 }
 
 void Composer::OpenPunctuation() {
@@ -880,6 +948,22 @@ void Composer::InsertOrCommit(const std::string& text) {
 const ComposerState& Composer::InsertSymbol(const std::string& text) {
   lastCommit_.clear();
   InsertOrCommit(text);
+  Refresh();
+  return state_;
+}
+
+const ComposerState& Composer::InsertPaste(const std::string& text) {
+  lastCommit_.clear();
+  if (!IsComposing() || text.empty()) {
+    Refresh();
+    return state_;
+  }
+  CloseCandidates();
+  if (!current_.Empty()) FinalizeCurrent(true);
+  for (const auto& character : Utf8Chars(text)) {
+    if (character == "\r") continue;
+    InsertLiteral(character);
+  }
   Refresh();
   return state_;
 }

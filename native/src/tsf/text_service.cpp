@@ -163,6 +163,19 @@ class DisplayAttributeEnumerator : public IEnumTfDisplayAttributeInfo {
   ULONG index_ = 0;
 };
 
+std::string ReadClipboardUtf8() {
+  if (!OpenClipboard(nullptr)) return {};
+  std::string text;
+  if (HANDLE data = GetClipboardData(CF_UNICODETEXT)) {
+    if (const wchar_t* wide = static_cast<const wchar_t*>(GlobalLock(data))) {
+      text = WideToUtf8(wide);
+      GlobalUnlock(data);
+    }
+  }
+  CloseClipboard();
+  return text;
+}
+
 LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HC_ACTION && g_activeService) {
     const bool keyUp = (lParam & 0x80000000) != 0;
@@ -212,6 +225,7 @@ std::string VkToKey(UINT vk, bool shift) {
     case VK_BACK: return "Backspace";
     case VK_RETURN: return "Enter";
     case VK_ESCAPE: return "Escape";
+    case VK_INSERT: return "Insert";
     case VK_DOWN: return "ArrowDown";
     case VK_UP: return "ArrowUp";
     case VK_LEFT: return "ArrowLeft";
@@ -493,6 +507,15 @@ bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, b
   }
   if (symbols_ && symbols_->IsOpen() && event.key == "Escape") {
     if (apply) symbols_->Hide();
+    return true;
+  }
+  const bool paste = composer_->State().composing &&
+                     ((event.ctrl && !event.shift && !event.alt && !event.meta && event.key == "v") ||
+                      (event.shift && !event.ctrl && !event.alt && !event.meta && event.key == "Insert"));
+  if (paste) {
+    if (!apply) return true;
+    const std::string text = ReadClipboardUtf8();
+    if (!text.empty()) RequestApply(context, composer_->InsertPaste(text));
     return true;
   }
   if (!composer_->Consumes(event)) return false;

@@ -1,5 +1,5 @@
 import { Dictionary } from './dictionary.js';
-import { displayReading, isBopomofo, isTone, SyllableBuilder } from './bopomofo.js';
+import { displayReading, isBopomofo, isTone, stripTone, SyllableBuilder } from './bopomofo.js';
 import { mapKey, PUNCTUATION_PAGE, rewriteHsu } from './layout.js';
 import {
   DEFAULT_SETTINGS,
@@ -16,6 +16,18 @@ import {
 import type { Candidate, ComposerState, InputMode, KeyEventLike, LayoutId } from './types.js';
 
 export const CANDIDATE_PAGE_SIZE = 9;
+
+const NUMERALS = new Set('０１２３４５６７８９零〇一二三四五六七八九十百千萬億兩壹貳參肆伍陸柒捌玖拾佰仟'.split(''));
+
+function startsWithNumeral(text: string): boolean {
+  const first = [...text][0] ?? '';
+  return /^[0-9]$/.test(first) || NUMERALS.has(first);
+}
+
+function isReadingText(text: string): boolean {
+  const chars = [...text];
+  return chars.length > 0 && chars.every((character) => isBopomofo(character));
+}
 
 interface Slot {
   builder: SyllableBuilder;
@@ -275,6 +287,18 @@ export class Composer {
     this.candidateIndex = Math.min(this.candidates.length - 1, nextPage * CANDIDATE_PAGE_SIZE + offset);
   }
 
+  insertPaste(text: string): ComposerState {
+    this.lastCommit = '';
+    if (!this.isComposing() || !text) return this.getState();
+    this.closeCandidates();
+    if (!this.current.empty) this.finalizeCurrent(true);
+    for (const character of text) {
+      if (character === '\r') continue;
+      this.insertLiteral(character);
+    }
+    return this.getState();
+  }
+
   insertSymbol(text: string): ComposerState {
     this.lastCommit = '';
     this.insertOrCommit(text);
@@ -300,13 +324,17 @@ export class Composer {
 
     if (!splitAcrossSlots) {
       const slot = this.slots[start];
+      const readingChoice = isReadingText(chosen.text);
       if (slot) {
         slot.text = chosen.text;
         slot.locked = true;
+        if (readingChoice) slot.literal = true;
       }
       this.slots.splice(start + 1, Math.max(0, end - start - 1));
-      this.dict.learn(chosen.text);
-      this.dict.remember(chosen.reading, chosen.text);
+      if (!readingChoice) {
+        this.dict.learn(chosen.text);
+        this.dict.remember(chosen.reading, chosen.text);
+      }
       this.candidatesOpen = false;
       this.candidates = [];
       this.convertUnlocked();
@@ -442,6 +470,7 @@ export class Composer {
       index = end;
     }
     this.slots = rebuilt;
+    this.applyOrdinalDi();
   }
 
   private contextScore(prev: string, text: string, end: number): number {
@@ -648,9 +677,43 @@ export class Composer {
     }
 
     this.candidates = chars.length ? [chars[0]!, ...phrases, ...chars.slice(1)] : phrases;
+    const next = this.slots[this.cursor + 1];
+    if (next && startsWithNumeral(next.text)) {
+      const ordinal = this.candidates.findIndex((item) => item.text === '第');
+      if (ordinal > 0) {
+        const [chosen] = this.candidates.splice(ordinal, 1);
+        if (chosen) this.candidates.unshift(chosen);
+      }
+    }
+    this.placeReadingOnFirstPage();
     this.candidatesOpen = this.candidates.length > 0;
     this.candidateIndex = 0;
     this.punctuationOpen = false;
+  }
+
+  private applyOrdinalDi(): void {
+    for (let i = 0; i + 1 < this.slots.length; i += 1) {
+      const slot = this.slots[i]!;
+      const next = this.slots[i + 1]!;
+      if (slot.locked || slot.literal) continue;
+      const reading = slot.builder.reading;
+      if (reading !== 'ㄉㄧˋ' && !(slot.loose && stripTone(reading) === 'ㄉㄧ')) continue;
+      if (!startsWithNumeral(next.text)) continue;
+      if (this.dict.lookupChars(reading, slot.loose).includes('第')) slot.text = '第';
+    }
+  }
+
+  private placeReadingOnFirstPage(): void {
+    const slot = this.slots[this.cursor];
+    if (!slot || slot.literal) return;
+    const reading = displayReading(slot.builder.reading);
+    if (!reading) return;
+    const existing = this.candidates.findIndex((item) => item.text === reading);
+    if (existing >= 0 && existing < CANDIDATE_PAGE_SIZE) return;
+    if (existing >= 0) this.candidates.splice(existing, 1);
+    const item: Candidate = { text: reading, reading: slot.builder.reading, score: 0, start: this.cursor };
+    const index = Math.min(this.candidates.length, CANDIDATE_PAGE_SIZE - 1);
+    this.candidates.splice(index, 0, item);
   }
 
   private openPunctuation(): void {
