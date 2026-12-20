@@ -386,6 +386,38 @@ document.querySelector('#symbolHotkeyReset').addEventListener('click', () => {
   saveHotkeys();
   fitWindow();
 });
+document.querySelector('#symbolHotkeyExport').addEventListener('click', async () => {
+  const result = await window.wanyung.exportSymbolHotkeys(currentSettings().symbolHotkeys);
+  const status = document.querySelector('#symbolTransferStatus');
+  if (result?.ok) status.textContent = `已匯出 ${result.count} 組熱鍵與符號`;
+  if (result?.error) status.textContent = result.error;
+  fitWindow();
+});
+document.querySelector('#symbolHotkeyImport').addEventListener('click', async () => {
+  const result = await window.wanyung.importSymbolHotkeys();
+  const status = document.querySelector('#symbolTransferStatus');
+  if (result?.ok) {
+    const previous = symbolHotkeys;
+    const next = [];
+    symbolHotkeys = next;
+    for (const item of normalizeSymbolHotkeys(result.symbolHotkeys, hotkeys)) {
+      if (!item.chord || !item.symbol || item.symbol.includes('"') || item.symbol.includes('\\')) continue;
+      if (chordTaken(item.chord)) continue;
+      next.push(item);
+    }
+    if (next.length === 0) {
+      symbolHotkeys = previous;
+      status.textContent = '這個檔案沒有可用的熱鍵與符號';
+    } else {
+      listeningHotkey = '';
+      renderHotkeys();
+      saveHotkeys();
+      status.textContent = `已匯入 ${next.length} 組熱鍵與符號`;
+    }
+  }
+  if (result?.error) status.textContent = result.error;
+  fitWindow();
+});
 document.querySelector('#symbolHotkeyAdd').addEventListener('click', () => {
   symbolHotkeys.push({ chord: '', symbol: '' });
   listeningHotkey = `symbol:${symbolHotkeys.length - 1}`;

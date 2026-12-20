@@ -273,4 +273,58 @@ ipcMain.handle('freq:import', async () => {
   return { ok: true, path: picked.filePaths[0], ...freq.summarizeAdded(added) };
 });
 
+function normalizeExportedSymbolHotkeys(value) {
+  const rows = Array.isArray(value) ? value : Array.isArray(value?.symbolHotkeys) ? value.symbolHotkeys : [];
+  const seen = new Set();
+  const symbolHotkeys = [];
+  for (const row of rows) {
+    const chord = String(row?.chord ?? '').trim();
+    const symbol = [...String(row?.symbol ?? '').trim()].slice(0, 8).join('');
+    if (!chord || !symbol || symbol.includes('"') || symbol.includes('\\') || seen.has(chord)) continue;
+    seen.add(chord);
+    symbolHotkeys.push({ chord, symbol });
+  }
+  return symbolHotkeys;
+}
+
+ipcMain.handle('symbol-hotkeys:export', async (_event, symbolHotkeys) => {
+  const rows = normalizeExportedSymbolHotkeys(symbolHotkeys);
+  if (rows.length === 0) return { ok: false, error: '目前沒有可匯出的熱鍵與符號' };
+  const picked = await dialog.showSaveDialog(win, {
+    title: '匯出熱鍵與符號',
+    defaultPath: 'HsiaoHuaIME-symbol-hotkeys.json',
+    filters: [{ name: '熱鍵與符號', extensions: ['json'] }],
+  });
+  if (picked.canceled || !picked.filePath) return { ok: false, canceled: true };
+  fs.writeFileSync(picked.filePath, `${JSON.stringify({ symbolHotkeys: rows }, null, 2)}\n`, 'utf8');
+  return { ok: true, path: picked.filePath, count: rows.length };
+});
+
+ipcMain.handle('symbol-hotkeys:import', async () => {
+  const picked = await dialog.showOpenDialog(win, {
+    title: '匯入熱鍵與符號',
+    filters: [{ name: '熱鍵與符號', extensions: ['json'] }],
+    properties: ['openFile'],
+  });
+  if (picked.canceled || !picked.filePaths?.[0]) return { ok: false, canceled: true };
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(picked.filePaths[0], 'utf8').replace(/^\uFEFF/, ''));
+  } catch {
+    return { ok: false, error: '這個檔案不是可用的熱鍵與符號' };
+  }
+  const symbolHotkeys = normalizeExportedSymbolHotkeys(parsed);
+  if (symbolHotkeys.length === 0) return { ok: false, error: '這個檔案沒有可用的熱鍵與符號' };
+  const confirm = await dialog.showMessageBox(win, {
+    type: 'question',
+    buttons: ['匯入', '取消'],
+    defaultId: 0,
+    cancelId: 1,
+    title: '匯入熱鍵與符號',
+    message: '匯入後會以這份檔案取代目前的熱鍵與符號組合。',
+  });
+  if (confirm.response !== 0) return { ok: false, canceled: true };
+  return { ok: true, path: picked.filePaths[0], count: symbolHotkeys.length, symbolHotkeys };
+});
+
 app.on('window-all-closed', () => app.quit());

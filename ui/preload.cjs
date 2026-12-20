@@ -43,4 +43,10 @@ contextBridge.exposeInMainWorld('wanyung', {
   importFreq() {
     return ipcRenderer.invoke('freq:import');
   },
+  exportSymbolHotkeys(symbolHotkeys) {
+    return ipcRenderer.invoke('symbol-hotkeys:export', symbolHotkeys);
+  },
+  importSymbolHotkeys() {
+    return ipcRenderer.invoke('symbol-hotkeys:import');
+  },
 });
