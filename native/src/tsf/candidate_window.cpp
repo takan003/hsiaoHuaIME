@@ -104,11 +104,7 @@ bool CandidateWindow::EnsureText() {
         D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE));
     if (FAILED(d2d_->CreateDCRenderTarget(&props, &target_))) return false;
   }
-  if (!format_ &&
-      FAILED(write_->CreateTextFormat(L"Microsoft JhengHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                                      DWRITE_FONT_STRETCH_NORMAL, 18.0f, L"zh-TW", &format_))) {
-    return false;
-  }
+  if (!EnsureFont()) return false;
   if (format_) {
     format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
     format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -119,9 +115,41 @@ bool CandidateWindow::EnsureText() {
   return target_ && format_ && brush_;
 }
 
+bool CandidateWindow::EnsureFont() {
+  std::string name = "Microsoft JhengHei UI";
+  if (Dictionary* dict = SharedDictionary()) {
+    dict->ReloadUserData();
+    if (!dict->Settings().inputFont.empty()) name = dict->Settings().inputFont;
+  }
+  const std::wstring face = Utf8ToWide(name);
+  if (format_ && face_ == face) return true;
+  if (format_) {
+    format_->Release();
+    format_ = nullptr;
+  }
+  if (!write_ ||
+      FAILED(write_->CreateTextFormat(face.c_str(), nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                      DWRITE_FONT_STRETCH_NORMAL, 18.0f, L"zh-TW", &format_))) {
+    if (face == L"Microsoft JhengHei UI" || !write_ ||
+        FAILED(write_->CreateTextFormat(L"Microsoft JhengHei UI", nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+                                        DWRITE_FONT_STRETCH_NORMAL, 18.0f, L"zh-TW", &format_))) {
+      return false;
+    }
+    face_ = L"Microsoft JhengHei UI";
+    format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+    format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    return true;
+  }
+  format_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
+  format_->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+  face_ = face;
+  return true;
+}
+
 void CandidateWindow::ReleaseText() {
   if (brush_) brush_->Release();
   if (format_) format_->Release();
+  face_.clear();
   if (target_) target_->Release();
   if (write_) write_->Release();
   if (d2d_) d2d_->Release();

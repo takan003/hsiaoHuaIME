@@ -18,6 +18,7 @@ const DEFAULT_HOTKEYS = {
   openCandidates: 'ArrowDown',
   punctuationMenu: '`',
   restoreZhuyin: 'Ctrl+Backspace',
+  restoreAllZhuyin: 'Ctrl+ArrowDown',
   fullWidth: 'Shift+Space',
 };
 
@@ -39,9 +40,29 @@ const HOTKEY_LABELS = [
   ['toggleMode', '切換中文／英文'],
   ['openCandidates', '打開候選字'],
   ['restoreZhuyin', '把前一個字還原成注音'],
+  ['restoreAllZhuyin', '把所有中文字改成剛輸入的注音'],
   ['fullWidth', '切換全形／半形'],
   ['punctuationMenu', '標點選單'],
 ];
+
+const UPDATE_NOTES = [
+  { at: '2026.12.21 20:17', text: '設定選單的鍵盤改為系統設定，並可選擇輸入期間使用的字型。候選字改為選用字，待用字可在這裡開關。' },
+  { at: '2026.12.21 19:22', text: '組字時會在後面以半透明字顯示加權後最常用的待用字，輕按 Ctrl 可直接套用。' },
+  { at: '2026.12.21 19:15', text: '說明卡片改為公開版本、安裝版本、作者姓名與程式網址。安裝版本小於公開版本時，以紅字標示有新版。' },
+  { at: '2026.12.21 15:35', text: '說明視窗與設定的說明分頁會顯示公開的最新版本，有新版時可下載安裝檔。' },
+  { at: '2026.12.21 11:18', text: '說明視窗與設定的說明分頁，在名稱下方加上按讚、回饋與贊助。' },
+  { at: '2026.12.21 08:23', text: '組字中按 Ctrl + ↓，可把所有中文字改成剛輸入的注音。說明視窗與設定的說明分頁加上更新資訊。' },
+  { at: '2026.12.21 06:44', text: '移除時可選擇是否刪除熱鍵組合、詞頻表與自訂詞語庫。' },
+  { at: '2026.12.21 06:26', text: '候選字第一頁保留注音，數字前改用「第」，組字中可貼上純文字。匯入改為整合：熱鍵取代、詞頻取較高次數、自訂詞語去重後累加。' },
+  { at: '2026.12.21 05:55', text: '熱鍵與符號組合可以匯出，並在另一台電腦匯入。沒有組字時，往下方向鍵交回目前的程式。' },
+  { at: '2026.12.21 05:42', text: '加入可給其他電腦安裝的安裝包。' },
+  { at: '2026.12.20 21:49', text: '補上多種注音排列、個人詞頻與符號表，並修正記事本送字後游標跳到行首。' },
+  { at: '2026.12.20 11:58', text: '組字中的中英、標點與選字留在同一段輸入，並改名為小花輸入法、加上設定與說明視窗。' },
+  { at: '2026.12.20 09:47', text: '加入可安裝的 Windows 注音輸入法。' },
+  { at: '2026.12.20 07:02', text: '建立轉換引擎與本機練習場。' },
+];
+
+const UPDATE_VISIBLE_COUNT = 5;
 
 function normalizeChord(chord) {
   const parts = String(chord).split('+').filter(Boolean);
@@ -178,6 +199,44 @@ function saveHotkeys() {
   window.wanyung.saveSettings(currentSettings());
 }
 
+function updateStamp(value) {
+  return String(value || '').replace(/[^\d]/g, '');
+}
+
+function renderUpdates() {
+  const notes = [...UPDATE_NOTES].sort((left, right) => updateStamp(right.at).localeCompare(updateStamp(left.at)));
+  document.querySelectorAll('.update-list').forEach((list) => {
+    list.replaceChildren();
+    for (const note of notes) {
+      const item = document.createElement('li');
+      const time = document.createElement('time');
+      time.dateTime = note.at.replace(/\./g, '-').replace(' ', 'T');
+      time.textContent = note.at;
+      const text = document.createElement('span');
+      text.textContent = note.text;
+      item.append(time, text);
+      list.append(item);
+    }
+  });
+  capUpdateLists();
+}
+
+function capUpdateLists() {
+  document.querySelectorAll('.update-list').forEach((list) => {
+    const items = [...list.children];
+    list.style.maxHeight = '';
+    list.classList.toggle('scrollable', items.length > UPDATE_VISIBLE_COUNT);
+    if (items.length <= UPDATE_VISIBLE_COUNT || list.clientWidth === 0) return;
+    const apply = () => {
+      const first = items[0].getBoundingClientRect();
+      const lastVisible = items[UPDATE_VISIBLE_COUNT - 1].getBoundingClientRect();
+      list.style.maxHeight = `${Math.ceil(lastVisible.bottom - first.top)}px`;
+    };
+    apply();
+    apply();
+  });
+}
+
 function showTab(name) {
   document.querySelectorAll('.tab').forEach((tab) => {
     const active = tab.dataset.tab === name;
@@ -187,10 +246,14 @@ function showTab(name) {
   document.querySelectorAll('.tab-panel').forEach((panel) => {
     panel.hidden = panel.dataset.panel !== name;
   });
-  requestAnimationFrame(fitWindow);
+  requestAnimationFrame(() => {
+    capUpdateLists();
+    fitWindow();
+  });
 }
 
 function fitWindow() {
+  if (!window.wanyung?.fit) return;
   const root = document.querySelector('.window');
   window.wanyung.fit({
     width: Math.ceil(root.getBoundingClientRect().width),
@@ -208,6 +271,8 @@ function currentSettings() {
     associationHabit: document.querySelector('#associationHabit').checked,
     customHabit: document.querySelector('#customHabit').checked,
     phraseCandidates: document.querySelector('#phraseCandidates').checked,
+    suggestionEnabled: document.querySelector('#suggestionEnabled').checked,
+    inputFont: document.querySelector('#inputFont').value || 'Microsoft JhengHei UI',
     mcbWeight: clampWeight(document.querySelector('#mcbWeight').value, 40),
     mineWeight: clampWeight(document.querySelector('#mineWeight').value, 60),
     symbolTable: document.querySelector('input[name="symbolTable"]:checked')?.value === 'win11' ? 'win11' : 'win10',
@@ -222,6 +287,21 @@ function clampWeight(value, fallback) {
   return Math.max(0, Math.min(100, Math.round(number)));
 }
 
+async function fillFontChoices() {
+  const select = document.querySelector('#inputFont');
+  const fonts = window.wanyung?.listFonts ? await window.wanyung.listFonts() : ['Microsoft JhengHei UI'];
+  const names = [...new Set((fonts || []).filter((name) => typeof name === 'string' && name.trim()))];
+  if (!names.includes('Microsoft JhengHei UI')) names.unshift('Microsoft JhengHei UI');
+  select.replaceChildren();
+  for (const name of names) {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = name;
+    option.style.fontFamily = `"${name}"`;
+    select.append(option);
+  }
+}
+
 function fillSettings(data) {
   document.querySelector('#layout').value = data.layout || 'daqian';
   document.querySelector('#emoji').checked = data.emoji !== false;
@@ -231,6 +311,18 @@ function fillSettings(data) {
   document.querySelector('#associationHabit').checked = Boolean(data.associationHabit);
   document.querySelector('#customHabit').checked = Boolean(data.customHabit);
   document.querySelector('#phraseCandidates').checked = data.phraseCandidates !== false;
+  document.querySelector('#suggestionEnabled').checked = data.suggestionEnabled !== false;
+  const fontSelect = document.querySelector('#inputFont');
+  const fontName = data.inputFont || 'Microsoft JhengHei UI';
+  if (![...fontSelect.options].some((option) => option.value === fontName)) {
+    const option = document.createElement('option');
+    option.value = fontName;
+    option.textContent = fontName;
+    option.style.fontFamily = `"${fontName}"`;
+    fontSelect.append(option);
+  }
+  fontSelect.value = fontName;
+  fontSelect.style.fontFamily = `"${fontName}"`;
   document.querySelector('#mcbWeight').value = String(clampWeight(data.mcbWeight, 40));
   document.querySelector('#mineWeight').value = String(clampWeight(data.mineWeight, 60));
   const symbolTable = data.symbolTable === 'win11' ? 'win11' : 'win10';
@@ -311,35 +403,110 @@ function renderPhrases() {
   });
 }
 
+function versionNumber(value) {
+  const match = String(value || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+  return match ? match[0] : '';
+}
+
+function renderInstalledVersion(installed, newer) {
+  const text = versionNumber(installed) || '1.0.1';
+  document.querySelectorAll('.installed-version').forEach((node) => {
+    node.replaceChildren(document.createTextNode(text));
+    if (!newer) return;
+    const mark = document.createElement('span');
+    mark.className = 'has-update';
+    mark.textContent = ' (有新版)';
+    node.append(mark);
+  });
+}
+
+function renderLatestVersion(result) {
+  const publicText = result?.ok ? versionNumber(result.latest) : '';
+  document.querySelectorAll('.public-version').forEach((node) => {
+    node.textContent = publicText || '暫時無法取得';
+  });
+  renderInstalledVersion(result?.current, Boolean(result?.ok && result.newer));
+  document.querySelectorAll('.version-download').forEach((row) => {
+    const button = row.querySelector('button');
+    const url = result?.ok && result.newer ? (result.download || result.page) : '';
+    row.hidden = !url;
+    if (!button) return;
+    button.dataset.url = url;
+    button.onclick = () => {
+      if (url) window.wanyung?.open(url);
+    };
+  });
+}
+
+async function checkLatestVersion() {
+  if (!window.wanyung?.checkLatest) {
+    document.querySelectorAll('.public-version').forEach((node) => {
+      node.textContent = '尚未檢查';
+    });
+    renderInstalledVersion('1.0.1', false);
+    document.querySelectorAll('.version-download').forEach((row) => {
+      row.hidden = true;
+    });
+    return;
+  }
+  document.querySelectorAll('.public-version').forEach((node) => {
+    node.textContent = '檢查中…';
+  });
+  renderInstalledVersion(document.querySelector('.installed-version')?.textContent, false);
+  document.querySelectorAll('.version-download').forEach((row) => {
+    row.hidden = true;
+  });
+  try {
+    renderLatestVersion(await window.wanyung.checkLatest());
+  } catch {
+    renderLatestVersion({ ok: false, current: document.querySelector('.installed-version')?.textContent });
+  }
+  requestAnimationFrame(() => {
+    capUpdateLists();
+    fitWindow();
+  });
+}
+
 async function show(page) {
   const settingsPage = page === 'settings';
   about.hidden = settingsPage;
   settings.hidden = !settingsPage;
   title.textContent = settingsPage ? '設定' : '說明';
   document.title = settingsPage ? '小花輸入法設定' : '小花輸入法說明';
+  renderUpdates();
+  checkLatestVersion();
   if (settingsPage) {
-    fillSettings(await window.wanyung.loadSettings());
-    phrases = await window.wanyung.loadPhrases();
-    renderPhrases();
-    renderFreqStatus(await window.wanyung.freqStatus());
+    if (window.wanyung?.loadSettings) {
+      await fillFontChoices();
+      fillSettings(await window.wanyung.loadSettings());
+      phrases = await window.wanyung.loadPhrases();
+      renderPhrases();
+      renderFreqStatus(await window.wanyung.freqStatus());
+    }
     showTab(document.querySelector('.tab.active')?.dataset.tab || 'about');
     return;
   }
-  requestAnimationFrame(fitWindow);
+  requestAnimationFrame(() => {
+    capUpdateLists();
+    fitWindow();
+  });
 }
 
 const initial = new URLSearchParams(location.search).get('page');
 show(initial === 'settings' ? 'settings' : 'about');
 
-document.querySelector('#close').addEventListener('click', () => window.wanyung.close());
+document.querySelector('#close').addEventListener('click', () => window.wanyung?.close());
 document.querySelectorAll('.tab').forEach((tab) => {
   tab.addEventListener('click', () => showTab(tab.dataset.tab));
 });
 document.querySelectorAll('[data-url]').forEach((button) => {
-  button.addEventListener('click', () => window.wanyung.open(button.dataset.url));
+  button.addEventListener('click', () => window.wanyung?.open(button.dataset.url));
 });
 document.querySelectorAll('#settings select, #settings input[type="checkbox"], #settings input[type="number"], #settings input[type="radio"]').forEach((control) => {
-  control.addEventListener('change', () => window.wanyung.saveSettings(currentSettings()));
+  control.addEventListener('change', () => {
+    if (control.id === 'inputFont') control.style.fontFamily = `"${control.value}"`;
+    window.wanyung.saveSettings(currentSettings());
+  });
 });
 document.querySelector('#freqExport').addEventListener('click', async () => {
   const result = await window.wanyung.exportFreq();
@@ -528,7 +695,7 @@ phraseSave.addEventListener('click', async () => {
   renderPhrases();
   fitWindow();
 });
-window.wanyung.onPage(show);
+window.wanyung?.onPage(show);
 document.querySelectorAll('.logo').forEach((image) => {
   if (image.complete) return;
   image.addEventListener('load', fitWindow);

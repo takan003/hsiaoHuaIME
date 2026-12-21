@@ -55,7 +55,13 @@ export class Composer {
   private lastCommit = '';
   private shiftArmed = false;
   private shiftHeld = false;
+  private ctrlArmed = false;
+  private ctrlHeld = false;
   private fullWidth = false;
+  private suggestionText = '';
+  private suggestionReading = '';
+  private suggestionRemainder = '';
+  private suggestionStart = 0;
 
   constructor(dict: Dictionary) {
     this.dict = dict;
@@ -64,7 +70,10 @@ export class Composer {
 
   configure(settings: ImeSettings, habits: UserHabits, custom: CustomPhrase[]): void {
     this.settings = {
+      ...DEFAULT_SETTINGS,
       ...settings,
+      suggestionEnabled: settings.suggestionEnabled !== false,
+      inputFont: settings.inputFont || DEFAULT_SETTINGS.inputFont,
       hotkeys: normalizeHotkeys(settings.hotkeys),
       symbolHotkeys: normalizeSymbolHotkeys(settings.symbolHotkeys, settings.hotkeys as unknown as Record<string, unknown>),
     };
@@ -82,6 +91,7 @@ export class Composer {
     let targetOffset = 0;
     for (let i = 0; i < targetIndex; i += 1) targetOffset += [...(this.slots[i]?.text ?? '')].length;
     if (this.caret <= targetIndex) targetOffset += [...preedit].length;
+    this.refreshSuggestion();
     return {
       mode: this.mode,
       layout: this.layout,
@@ -104,6 +114,8 @@ export class Composer {
       candidatesOpen: this.candidatesOpen || this.punctuationOpen,
       commit: this.lastCommit,
       fullWidth: this.fullWidth,
+      suggestion: this.suggestionRemainder,
+      suggestionText: this.suggestionText,
     };
   }
 
@@ -114,6 +126,12 @@ export class Composer {
       this.shiftArmed = false;
       this.shiftHeld = false;
       if (tapped && normalizeHotkeys(this.settings.hotkeys).toggleMode === 'Shift') this.toggleMode();
+    }
+    if (event.key === 'Control') {
+      const tapped = this.ctrlArmed;
+      this.ctrlArmed = false;
+      this.ctrlHeld = false;
+      if (tapped) this.acceptSuggestion();
     }
     return this.getState();
   }
@@ -135,6 +153,15 @@ export class Composer {
     }
     this.shiftArmed = false;
 
+    if (key === 'Control') {
+      if (!this.ctrlHeld) {
+        this.ctrlHeld = true;
+        this.ctrlArmed = true;
+      }
+      return this.getState();
+    }
+    this.ctrlArmed = false;
+
     if (meta || alt) return this.getState();
 
     const hotkeys = normalizeHotkeys(this.settings.hotkeys);
@@ -149,6 +176,10 @@ export class Composer {
     }
     if (hotkeys.restoreZhuyin === chord) {
       if (this.isComposing()) this.backspace(true);
+      return this.getState();
+    }
+    if (hotkeys.restoreAllZhuyin === chord) {
+      if (this.isComposing()) this.restoreAllReadings();
       return this.getState();
     }
     const punct = punctuationForChord(this.settings.symbolHotkeys ?? [], chord);
@@ -757,6 +788,20 @@ export class Composer {
     this.closeCandidates();
   }
 
+  private restoreAllReadings(): void {
+    this.closeCandidates();
+    if (!this.current.empty) this.finalizeCurrent(true);
+    for (const slot of this.slots) {
+      if (slot.literal) continue;
+      const reading = displayReading(slot.builder.reading);
+      if (!reading) continue;
+      slot.text = reading;
+      slot.locked = true;
+      slot.fromPhrase = false;
+    }
+    this.cursor = this.targetIndex();
+  }
+
   private backspace(restoreReading: boolean): void {
     this.closeCandidates();
     if (this.current.backspace()) return;
@@ -861,5 +906,80 @@ export class Composer {
     this.cursor = 0;
     this.caret = 0;
     this.closeCandidates();
+    this.suggestionText = '';
+    this.suggestionReading = '';
+    this.suggestionRemainder = '';
+    this.suggestionStart = 0;
   }
+
+  private refreshSuggestion(): void {
+    this.suggestionText = '';
+    this.suggestionReading = '';
+    this.suggestionRemainder = '';
+    this.suggestionStart = 0;
+    if (this.dict.currentSettings().suggestionEnabled === false) return;
+    if (this.mode !== 'zh' || this.candidatesOpen || this.punctuationOpen) return;
+    if (!this.current.empty || this.slots.length === 0 || this.caret !== this.slots.length) return;
+
+    // Suggestions follow the words just typed. A comma or an earlier phrase must
+    // not hide the completion for the tail, such as 帥 -> 哥.
+    let start = this.slots.length;
+    while (start > 0) {
+      const slot = this.slots[start - 1];
+      if (!slot || slot.literal || [...slot.text].length !== 1 || !/^\p{Script=Han}$/u.test(slot.text)) break;
+      start -= 1;
+    }
+    for (let index = start; index < this.slots.length; index += 1) {
+      const tail = this.slots.slice(index);
+      const hit = this.dict.suggestCompletion(
+        tail.map((slot) => slot.text).join(''),
+        tail.map((slot) => slot.builder.reading),
+        tail.map((slot) => slot.loose),
+      );
+      if (!hit?.remainder) continue;
+      this.suggestionStart = index;
+      this.suggestionText = hit.text;
+      this.suggestionReading = hit.reading;
+      this.suggestionRemainder = hit.remainder;
+      return;
+    }
+  }
+
+  private acceptSuggestion(): void {
+    this.refreshSuggestion();
+    if (!this.suggestionText || !this.suggestionRemainder) return;
+    const chars = [...this.suggestionText];
+    const readings = this.suggestionReading.split(' ').filter(Boolean);
+    const matched = this.slots.length - this.suggestionStart;
+    if (chars.length !== readings.length || matched <= 0 || chars.length <= matched) return;
+    if (!this.current.empty) this.finalizeCurrent(true);
+    for (let i = 0; i < matched; i += 1) {
+      const slot = this.slots[this.suggestionStart + i];
+      if (!slot) return;
+      slot.text = chars[i] ?? slot.text;
+      slot.locked = true;
+      slot.fromPhrase = true;
+    }
+    for (let i = matched; i < chars.length; i += 1) {
+      this.slots.push({
+        builder: builderFromReading(readings[i] ?? ''),
+        text: chars[i] ?? '',
+        locked: true,
+        loose: false,
+        literal: false,
+        fromPhrase: true,
+      });
+    }
+    this.caret = this.slots.length;
+    this.cursor = this.targetIndex();
+    this.dict.learn(this.suggestionText);
+    this.dict.remember(this.suggestionReading, this.suggestionText);
+    this.closeCandidates();
+  }
+}
+
+function builderFromReading(reading: string): SyllableBuilder {
+  const builder = new SyllableBuilder();
+  for (const symbol of reading) builder.accept(symbol);
+  return builder;
 }

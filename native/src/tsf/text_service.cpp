@@ -17,6 +17,7 @@ bool g_dictionaryTried = false;
 bool g_dictionaryOk = false;
 
 thread_local TextService* g_activeService = nullptr;
+COLORREF g_ghostHideColor = RGB(255, 255, 255);
 
 std::wstring DictPath() {
   wchar_t module[MAX_PATH] = {};
@@ -66,7 +67,7 @@ class EditSession : public ITfEditSession {
 
 class DisplayAttributeInfo : public ITfDisplayAttributeInfo {
  public:
-  explicit DisplayAttributeInfo(bool selected) : selected_(selected) {}
+  explicit DisplayAttributeInfo(int kind) : kind_(kind) {}
 
   STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_INVALIDARG;
@@ -86,23 +87,24 @@ class DisplayAttributeInfo : public ITfDisplayAttributeInfo {
   }
   STDMETHODIMP GetGUID(GUID* guid) override {
     if (!guid) return E_INVALIDARG;
-    *guid = selected_ ? GUID_WanYungSelectedAttribute : GUID_WanYungDisplayAttribute;
+    *guid = kind_ == 1 ? GUID_WanYungSelectedAttribute : kind_ == 2 ? GUID_WanYungGhostAttribute : GUID_WanYungDisplayAttribute;
     return S_OK;
   }
   STDMETHODIMP GetDescription(BSTR* description) override {
     if (!description) return E_INVALIDARG;
-    *description = SysAllocString(selected_ ? L"小花輸入法選字" : L"小花輸入法組字");
+    *description = SysAllocString(kind_ == 1 ? L"小花輸入法選字" : kind_ == 2 ? L"小花輸入法待用字" : L"小花輸入法組字");
     return *description ? S_OK : E_OUTOFMEMORY;
   }
   STDMETHODIMP GetAttributeInfo(TF_DISPLAYATTRIBUTE* attr) override {
     if (!attr) return E_INVALIDARG;
-    attr->crText.type = TF_CT_NONE;
-    attr->crBk.type = selected_ ? TF_CT_COLORREF : TF_CT_NONE;
-    attr->crBk.cr = selected_ ? RGB(255, 214, 102) : 0;
-    attr->lsStyle = TF_LS_SOLID;
-    attr->fBoldLine = selected_ ? TRUE : FALSE;
+    attr->crText.type = kind_ == 2 ? TF_CT_COLORREF : TF_CT_NONE;
+    attr->crText.cr = kind_ == 2 ? g_ghostHideColor : 0;
+    attr->crBk.type = kind_ == 1 ? TF_CT_COLORREF : TF_CT_NONE;
+    attr->crBk.cr = kind_ == 1 ? RGB(255, 214, 102) : 0;
+    attr->lsStyle = kind_ == 2 ? TF_LS_NONE : TF_LS_SOLID;
+    attr->fBoldLine = kind_ == 1 ? TRUE : FALSE;
     attr->crLine.type = TF_CT_NONE;
-    attr->bAttr = selected_ ? TF_ATTR_TARGET_CONVERTED : TF_ATTR_INPUT;
+    attr->bAttr = kind_ == 1 ? TF_ATTR_TARGET_CONVERTED : TF_ATTR_INPUT;
     return S_OK;
   }
   STDMETHODIMP SetAttributeInfo(const TF_DISPLAYATTRIBUTE*) override { return E_NOTIMPL; }
@@ -110,7 +112,7 @@ class DisplayAttributeInfo : public ITfDisplayAttributeInfo {
 
  private:
   LONG refCount_ = 1;
-  bool selected_ = false;
+  int kind_ = 0;
 };
 
 class DisplayAttributeEnumerator : public IEnumTfDisplayAttributeInfo {
@@ -141,8 +143,8 @@ class DisplayAttributeEnumerator : public IEnumTfDisplayAttributeInfo {
   STDMETHODIMP Next(ULONG count, ITfDisplayAttributeInfo** info, ULONG* fetched) override {
     if (!info) return E_INVALIDARG;
     ULONG got = 0;
-    while (got < count && index_ < 2) {
-      info[got] = new DisplayAttributeInfo(index_ == 1);
+    while (got < count && index_ < 3) {
+      info[got] = new DisplayAttributeInfo(static_cast<int>(index_));
       index_ += 1;
       got += 1;
     }
@@ -155,7 +157,7 @@ class DisplayAttributeEnumerator : public IEnumTfDisplayAttributeInfo {
   }
   STDMETHODIMP Skip(ULONG count) override {
     index_ += count;
-    return index_ <= 2 ? S_OK : S_FALSE;
+    return index_ <= 3 ? S_OK : S_FALSE;
   }
 
  private:
@@ -180,13 +182,34 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HC_ACTION && g_activeService) {
     const bool keyUp = (lParam & 0x80000000) != 0;
     if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-      g_activeService->OnShiftKey(keyUp);
+      // The low-level hook already sees Shift before it is queued. Handling it
+      // again here toggles twice when the key-up is processed before the queued
+      // key-down, and the mode stays where it was.
+      if (!g_activeService->LowLevelHookActive()) g_activeService->OnShiftKey(keyUp, wParam);
     } else if (!keyUp) {
       g_activeService->NoteKeyDuringShift();
       const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
       const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
       const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
       if (wParam == VK_OEM_COMMA && ctrl && alt && !shift) g_activeService->ToggleSymbolTable();
+    }
+  }
+  return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+LRESULT CALLBACK LowLevelKeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
+  if (code == HC_ACTION && g_activeService) {
+    const auto* info = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
+    DWORD processId = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &processId);
+    if (info && processId == GetCurrentProcessId()) {
+      const bool keyUp = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
+      const bool keyDown = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
+      if (info->vkCode == VK_SHIFT || info->vkCode == VK_LSHIFT || info->vkCode == VK_RSHIFT) {
+        if (keyDown || keyUp) g_activeService->OnShiftKey(keyUp, info->vkCode);
+      } else if (keyDown) {
+        g_activeService->NoteKeyDuringShift();
+      }
     }
   }
   return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -237,6 +260,9 @@ std::string VkToKey(UINT vk, bool shift) {
     case VK_SHIFT:
     case VK_LSHIFT:
     case VK_RSHIFT: return "Shift";
+    case VK_CONTROL:
+    case VK_LCONTROL:
+    case VK_RCONTROL: return "Control";
     default: return {};
   }
 }
@@ -297,6 +323,7 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr* threadMgr, TfClientId clientId)
   clientId_ = clientId;
   composer_ = new Composer(dict);
   candidates_ = new CandidateWindow(this);
+  ghost_ = new GhostWindow();
   symbols_ = new SymbolWindow(this);
   if (!InitThreadSink() || !InitKeySink()) {
     Deactivate();
@@ -310,10 +337,12 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr* threadMgr, TfClientId clientId)
       categories) {
     categories->RegisterGUID(GUID_WanYungDisplayAttribute, &displayAtom_);
     categories->RegisterGUID(GUID_WanYungSelectedAttribute, &selectedAtom_);
+    categories->RegisterGUID(GUID_WanYungGhostAttribute, &ghostAtom_);
     categories->Release();
   }
   g_activeService = this;
   keyboardHook_ = SetWindowsHookExW(WH_KEYBOARD, KeyboardHook, nullptr, GetCurrentThreadId());
+  lowLevelHook_ = SetWindowsHookExW(WH_KEYBOARD_LL, LowLevelKeyboardHook, ModuleInstance(), 0);
   ITfDocumentMgr* docMgr = nullptr;
   if (SUCCEEDED(threadMgr_->GetFocus(&docMgr)) && docMgr) {
     SetFocusContext(docMgr);
@@ -331,11 +360,20 @@ STDMETHODIMP TextService::Deactivate() {
     UnhookWindowsHookEx(keyboardHook_);
     keyboardHook_ = nullptr;
   }
+  if (lowLevelHook_) {
+    UnhookWindowsHookEx(lowLevelHook_);
+    lowLevelHook_ = nullptr;
+  }
   if (g_activeService == this) g_activeService = nullptr;
   if (candidates_) {
     candidates_->Hide();
     delete candidates_;
     candidates_ = nullptr;
+  }
+  if (ghost_) {
+    ghost_->Hide();
+    delete ghost_;
+    ghost_ = nullptr;
   }
   if (symbols_) {
     symbols_->Hide();
@@ -463,6 +501,15 @@ void TextService::SetFocusContext(ITfDocumentMgr* docMgr) {
   if (docMgr) docMgr->GetTop(&focusContext_);
 }
 
+void TextService::EnsureFocusContext() {
+  if (focusContext_ || !threadMgr_) return;
+  ITfDocumentMgr* docMgr = nullptr;
+  if (SUCCEEDED(threadMgr_->GetFocus(&docMgr)) && docMgr) {
+    SetFocusContext(docMgr);
+    docMgr->Release();
+  }
+}
+
 STDMETHODIMP TextService::OnInitDocumentMgr(ITfDocumentMgr*) { return S_OK; }
 STDMETHODIMP TextService::OnUninitDocumentMgr(ITfDocumentMgr*) { return S_OK; }
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
@@ -493,7 +540,15 @@ bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, b
   if (!composer_) return false;
   const KeyEvent event = TranslateKey(wParam, lParam);
   if (event.key.empty()) return false;
-  if (keyUp) return false;
+  if (keyUp) {
+    if (event.key != "Control" || !composer_) return false;
+    if (apply) RequestApply(context, composer_->HandleKeyUp(event));
+    return false;
+  }
+  if (event.key == "Control") {
+    if (apply && composer_) composer_->HandleKey(event);
+    return false;
+  }
   const bool symbolHotkey = event.ctrl && event.alt && !event.shift && !event.meta && event.key == ",";
   if (symbolHotkey) {
     if (apply) ToggleSymbolTable();
@@ -530,10 +585,7 @@ bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, b
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) {
   if (!eaten) return E_INVALIDARG;
   if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-    if (!shiftDown_) {
-      shiftDown_ = true;
-      otherKeyDuringShift_ = false;
-    }
+    if (!LowLevelHookActive()) OnShiftKey(false, wParam);
     *eaten = FALSE;
     return S_OK;
   }
@@ -550,20 +602,19 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* context, WPARAM wParam, LPARAM l
 }
 
 STDMETHODIMP TextService::OnTestKeyUp(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) {
-  (void)context;
-  (void)lParam;
   if (!eaten) return E_INVALIDARG;
-  *eaten = FALSE;
-  if ((wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) && shiftDown_ && !otherKeyDuringShift_) {
-    // Toggle happens in OnKeyUp only if we eat the key. We do not eat Shift,
-    // so the hook path performs the toggle. Keep the flags for the hook.
+  if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
+    // Search can drop Shift before the thread hook. The low-level hook still sees
+    // it. If that hook is unavailable, the TSF key-up is the remaining path.
+    if (!LowLevelHookActive()) OnShiftKey(true, wParam);
   }
+  *eaten = HandleKey(context, wParam, lParam, true, false) ? TRUE : FALSE;
   return S_OK;
 }
 
-STDMETHODIMP TextService::OnKeyUp(ITfContext*, WPARAM, LPARAM, BOOL* eaten) {
+STDMETHODIMP TextService::OnKeyUp(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) {
   if (!eaten) return E_INVALIDARG;
-  *eaten = FALSE;
+  *eaten = HandleKey(context, wParam, lParam, true, true) ? TRUE : FALSE;
   return S_OK;
 }
 
@@ -577,15 +628,26 @@ bool TextService::IsFullWidth() const { return composer_ && composer_->FullWidth
 
 void TextService::ToggleInputMode() {
   if (!composer_) return;
+  EnsureFocusContext();
   composer_->ToggleMode();
   if (focusContext_) RequestApply(focusContext_, composer_->State());
   SyncConversionMode();
   RefreshLangBar();
 }
 
-void TextService::OnShiftKey(bool keyUp) {
-  // Shift is not eaten, so the thread hook tracks the real press and release.
-  // A repeated Shift key-down must not forget that another key was already pressed.
+void TextService::ToggleShiftTap() {
+  if (!composer_) return;
+  EnsureFocusContext();
+  SharedDictionary()->ReloadUserData();
+  if (SharedDictionary()->Settings().hotkeys.toggleMode != "Shift") return;
+  ToggleInputMode();
+}
+
+void TextService::OnShiftKey(bool keyUp, WPARAM vk) {
+  // Shift is not eaten, so the thread hook and the TSF key sink can both see the
+  // same press. Handle each physical tap once. A key-up with no matching key-down
+  // is still a tap: search hosts sometimes drop the key-down. Do not invent a new
+  // key-down for that key-up, or the same tap toggles twice and the mode stays put.
   if (!keyUp) {
     if (!shiftDown_) {
       shiftDown_ = true;
@@ -593,15 +655,22 @@ void TextService::OnShiftKey(bool keyUp) {
     }
     return;
   }
-  if ((GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0 || (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0) return;
-  if (!shiftDown_) return;
+  const bool otherShiftHeld = (vk == VK_LSHIFT && (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0) ||
+                              (vk == VK_RSHIFT && (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0);
+  if (otherShiftHeld) return;
+  const DWORD now = GetTickCount();
+  if (!shiftDown_) {
+    if (lastShiftRelease_ != 0 && now - lastShiftRelease_ < 300) return;
+    lastShiftRelease_ = now;
+    ToggleShiftTap();
+    return;
+  }
   const bool chorded = otherKeyDuringShift_;
   shiftDown_ = false;
   otherKeyDuringShift_ = false;
-  if (chorded || !composer_ || !focusContext_) return;
-  SharedDictionary()->ReloadUserData();
-  if (composer_ && SharedDictionary()->Settings().hotkeys.toggleMode != "Shift") return;
-  ToggleInputMode();
+  lastShiftRelease_ = now;
+  if (chorded || !composer_) return;
+  ToggleShiftTap();
 }
 
 void TextService::ToggleSymbolTable() {
@@ -707,6 +776,12 @@ HRESULT TextService::ApplyState(TfEditCookie cookie, ITfContext* context, const 
   if (candidates_) {
     if (state.candidatesOpen) candidates_->Show(state, CompositionRect(cookie, context));
     else candidates_->Hide();
+  }
+  if (ghost_) {
+    ghost_->Hide();
+    if (state.composing && !state.suggestion.empty()) {
+      ghost_->Show(Utf8ToWide(state.suggestion), GhostAnchor(cookie, context));
+    }
   }
   return S_OK;
 }
@@ -886,6 +961,113 @@ RECT TextService::CompositionRect(TfEditCookie cookie, ITfContext* context) {
   return rect;
 }
 
+RECT TextService::GhostAnchor(TfEditCookie cookie, ITfContext* context) {
+  RECT typed {};
+  RECT endCaret {};
+  ITfContextView* view = nullptr;
+  ITfRange* range = nullptr;
+  if (context && composition_ && SUCCEEDED(context->GetActiveView(&view)) && view) {
+    if (SUCCEEDED(composition_->GetRange(&range)) && range) {
+      BOOL clipped = FALSE;
+      if (FAILED(view->GetTextExt(cookie, range, &typed, &clipped)) || !RectUsable(typed)) typed = {};
+      ITfRange* end = nullptr;
+      if (SUCCEEDED(range->Clone(&end)) && end) {
+        end->Collapse(cookie, TF_ANCHOR_END);
+        LONG moved = 0;
+        end->ShiftStart(cookie, -1, &moved, nullptr);
+        clipped = FALSE;
+        // Collapsed ranges come back empty in Chromium. The last character's box
+        // still lands on the line that holds the caret, including after a wrap.
+        if (moved == 0 || FAILED(view->GetTextExt(cookie, end, &endCaret, &clipped)) || !RectUsable(endCaret)) endCaret = {};
+        end->Release();
+      }
+      range->Release();
+    }
+    view->Release();
+  }
+
+  const int typedHeight = RectUsable(typed) ? static_cast<int>(typed.bottom - typed.top) : 0;
+  const int endHeight = RectUsable(endCaret) ? static_cast<int>(endCaret.bottom - endCaret.top) : 0;
+  const bool wrapped = typedHeight > 32;
+
+  RECT anchor {};
+  if (RectUsable(endCaret) && endHeight <= 32 && (!RectUsable(typed) || endCaret.bottom <= typed.bottom + 2) &&
+      (!wrapped || endCaret.top >= typed.top + typedHeight / 2)) {
+    anchor.left = endCaret.right;
+    anchor.top = endCaret.top;
+    anchor.right = endCaret.right + 1;
+    anchor.bottom = endCaret.bottom;
+  } else if (RectUsable(typed) && !wrapped) {
+    anchor.left = typed.right;
+    anchor.top = typed.top;
+    anchor.right = typed.right + 1;
+    anchor.bottom = typed.bottom;
+  } else if (RectUsable(typed) && wrapped) {
+    // The wrapped box starts on the first line but its right edge is the caret line.
+    const int line = 22;
+    anchor.left = typed.right;
+    anchor.bottom = typed.bottom;
+    anchor.top = typed.bottom - line;
+    anchor.right = typed.right + 1;
+  } else {
+    anchor = CompositionRect(cookie, context);
+    const int height = std::max(1, static_cast<int>(anchor.bottom - anchor.top));
+    if (anchor.right - anchor.left > std::max(8, height)) anchor.left = anchor.right;
+    anchor.right = anchor.left + 1;
+  }
+
+  RECT screenCaret {};
+  const int anchorHeight = std::max(1, static_cast<int>(anchor.bottom - anchor.top));
+  if (CaretScreenRect(&screenCaret) && screenCaret.bottom - screenCaret.top <= anchorHeight + 8) {
+    const bool sameLine = screenCaret.bottom > anchor.top && screenCaret.top < anchor.bottom;
+    const bool lastLine = wrapped && RectUsable(typed) && screenCaret.top >= typed.top + typedHeight / 2 &&
+                          screenCaret.bottom <= typed.bottom + 4;
+    if (sameLine || lastLine) {
+      anchor.top = screenCaret.top;
+      anchor.bottom = screenCaret.bottom;
+      // Chromium can report the previous composition width after Ctrl inserts the
+      // suggestion. The caret has already moved to the end, so start the ghost there.
+      if (screenCaret.left > anchor.left) anchor.left = screenCaret.left;
+      anchor.right = anchor.left + 1;
+    }
+  }
+  anchor.right = anchor.left + 1;
+  return anchor;
+}
+
+RECT TextService::SuggestionRect(TfEditCookie cookie, ITfContext* context, const ComposerState& state) {
+  RECT rect {};
+  if (!context || !composition_ || state.suggestion.empty()) return rect;
+  ITfContextView* view = nullptr;
+  ITfRange* range = nullptr;
+  if (FAILED(context->GetActiveView(&view)) || !view) return rect;
+  if (SUCCEEDED(composition_->GetRange(&range)) && range) {
+    ITfRange* ghost = nullptr;
+    if (SUCCEEDED(range->Clone(&ghost)) && ghost) {
+      ghost->Collapse(cookie, TF_ANCHOR_START);
+      LONG moved = 0;
+      const LONG start = static_cast<LONG>(Utf8ToWide(state.composition).size());
+      const LONG length = static_cast<LONG>(Utf8ToWide(state.suggestion).size());
+      ghost->ShiftStart(cookie, start, &moved, nullptr);
+      ghost->ShiftEnd(cookie, length, &moved, nullptr);
+      BOOL clipped = FALSE;
+      if (FAILED(view->GetTextExt(cookie, ghost, &rect, &clipped)) || !RectUsable(rect)) rect = {};
+      ghost->Release();
+    }
+    range->Release();
+  }
+  view->Release();
+  if (RectUsable(rect)) {
+    HDC screen = GetDC(nullptr);
+    if (screen) {
+      g_ghostHideColor = GetPixel(screen, rect.left + 1, rect.top + (rect.bottom - rect.top) / 2);
+      if (g_ghostHideColor == CLR_INVALID) g_ghostHideColor = RGB(255, 255, 255);
+      ReleaseDC(nullptr, screen);
+    }
+  }
+  return rect;
+}
+
 STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie, ITfComposition*) {
   if (composition_) {
     composition_->Release();
@@ -893,6 +1075,7 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie, ITfComposition*)
   }
   if (!endingComposition_ && composer_) composer_->ResetComposition();
   if (candidates_) candidates_->Hide();
+  if (ghost_) ghost_->Hide();
   return S_OK;
 }
 
@@ -905,11 +1088,15 @@ STDMETHODIMP TextService::EnumDisplayAttributeInfo(IEnumTfDisplayAttributeInfo**
 STDMETHODIMP TextService::GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttributeInfo** info) {
   if (!info) return E_INVALIDARG;
   if (guid == GUID_WanYungDisplayAttribute) {
-    *info = new DisplayAttributeInfo(false);
+    *info = new DisplayAttributeInfo(0);
     return S_OK;
   }
   if (guid == GUID_WanYungSelectedAttribute) {
-    *info = new DisplayAttributeInfo(true);
+    *info = new DisplayAttributeInfo(1);
+    return S_OK;
+  }
+  if (guid == GUID_WanYungGhostAttribute) {
+    *info = new DisplayAttributeInfo(2);
     return S_OK;
   }
   *info = nullptr;

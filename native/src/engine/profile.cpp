@@ -181,6 +181,9 @@ bool LoadSettings(ImeSettings& settings) {
   settings.associationHabit = JsonBool(json, "associationHabit", settings.associationHabit);
   settings.customHabit = JsonBool(json, "customHabit", settings.customHabit);
   settings.phraseCandidates = JsonBool(json, "phraseCandidates", settings.phraseCandidates);
+  settings.suggestionEnabled = JsonBool(json, "suggestionEnabled", settings.suggestionEnabled);
+  settings.inputFont = JsonString(json, "inputFont", settings.inputFont);
+  if (settings.inputFont.empty()) settings.inputFont = "Microsoft JhengHei UI";
   settings.mcbWeight = ClampWeight(JsonInt(json, "mcbWeight", settings.mcbWeight), settings.mcbWeight);
   settings.mineWeight = ClampWeight(JsonInt(json, "mineWeight", settings.mineWeight), settings.mineWeight);
   const std::string symbolTable = JsonString(json, "symbolTable", settings.symbolTable);
@@ -196,6 +199,7 @@ bool LoadSettings(ImeSettings& settings) {
     take("openCandidates", settings.hotkeys.openCandidates);
     take("punctuationMenu", settings.hotkeys.punctuationMenu);
     take("restoreZhuyin", settings.hotkeys.restoreZhuyin);
+    take("restoreAllZhuyin", settings.hotkeys.restoreAllZhuyin);
     take("fullWidth", settings.hotkeys.fullWidth);
   }
   LoadSymbolHotkeys(json, settings);

@@ -149,6 +149,28 @@ test('ctrl backspace restores zhuyin and then deletes symbols', () => {
   assert.equal(composer.getState().preedit, 'ㄋㄧˉ');
 });
 
+test('ctrl down restores every converted character to the typed zhuyin', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3', 'c', 'l', '3']);
+  assert.equal(composer.getState().composition, '你好');
+  const restored = composer.handleKey({ key: 'ArrowDown', ctrl: true });
+  assert.equal(restored.composition, 'ㄋㄧˇㄏㄠˇ');
+  assert.equal(restored.converted, 'ㄋㄧˇㄏㄠˇ');
+  assert.equal(restored.commit, '');
+  const committed = composer.handleKey({ key: 'Enter' });
+  assert.equal(committed.commit, 'ㄋㄧˇㄏㄠˇ');
+});
+
+test('ctrl down keeps punctuation and restores surrounding zhuyin', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  composer.handleKey({ key: ',', ctrl: true });
+  type(composer, ['c', 'l', '3']);
+  assert.equal(composer.getState().composition, '你，好');
+  const restored = composer.handleKey({ key: 'ArrowDown', ctrl: true });
+  assert.equal(restored.composition, 'ㄋㄧˇ，ㄏㄠˇ');
+});
+
 test('shift space toggles fullwidth letters', () => {
   const composer = new Composer(dict);
   const toggled = composer.handleKey({ key: ' ', shift: true });
@@ -178,21 +200,13 @@ test('releasing shift after shift backspace keeps Chinese mode', () => {
 test('custom symbol hotkey inserts the chosen symbol', () => {
   const composer = new Composer(dict);
   composer.configure({
-    layout: 'daqian',
-    emoji: true,
-    rareChars: true,
-    candidateHabit: false,
-    association: 'forward',
-    associationHabit: false,
-    customHabit: false,
-    phraseCandidates: true,
-    mcbWeight: 40,
-    mineWeight: 60,
+    ...DEFAULT_SETTINGS,
     hotkeys: {
       toggleMode: 'Shift',
       openCandidates: 'ArrowDown',
       punctuationMenu: '`',
       restoreZhuyin: 'Ctrl+Backspace',
+      restoreAllZhuyin: 'Ctrl+ArrowDown',
       fullWidth: 'Shift+Space',
     },
     symbolHotkeys: [{ chord: 'Ctrl+9', symbol: '★' }],
@@ -592,5 +606,77 @@ test('custom phrases appear in candidates', () => {
   composer.handleKey({ key: 'ArrowLeft' });
   composer.handleKey({ key: 'ArrowDown' });
   assert.equal(composer.getState().candidates.some((item) => item.text === '小花詞'), true);
+});
+
+test('weighted phrase remainder appears as a suggestion and ctrl accepts it', () => {
+  const personal = loadDictionaryFromDisk();
+  personal.setPersonalFreq({ 張家誠: 5000 });
+  const composer = new Composer(personal);
+  composer.configure(
+    { ...DEFAULT_SETTINGS, mcbWeight: 40, mineWeight: 60, customHabit: true },
+    { chars: {}, phrases: { 張家誠: 3 }, custom: { 張家誠: 3 } },
+    [{ text: '張家誠', reading: 'ㄓㄤ ㄐㄧㄚ ㄔㄥˊ' }],
+  );
+  type(composer, ['5', ';']);
+  composer.handleKey({ key: ' ' });
+  const suggested = composer.getState();
+  assert.equal(suggested.converted, '張');
+  assert.equal(suggested.suggestion, '家誠');
+  assert.equal(suggested.suggestionText, '張家誠');
+  const committedOnly = new Composer(personal);
+  committedOnly.configure(
+    { ...DEFAULT_SETTINGS, mcbWeight: 40, mineWeight: 60, customHabit: true },
+    { chars: {}, phrases: { 張家誠: 3 }, custom: { 張家誠: 3 } },
+    [{ text: '張家誠', reading: 'ㄓㄤ ㄐㄧㄚ ㄔㄥˊ' }],
+  );
+  type(committedOnly, ['5', ';']);
+  committedOnly.handleKey({ key: ' ' });
+  assert.equal(committedOnly.handleKey({ key: 'Enter' }).commit, '張');
+
+  composer.handleKey({ key: 'Control', ctrl: true });
+  const accepted = composer.handleKeyUp({ key: 'Control' });
+  assert.equal(accepted.composition, '張家誠');
+  assert.equal(composer.handleKey({ key: 'Enter' }).commit, '張家誠');
+});
+
+test('suggestion continues after earlier words and punctuation', () => {
+  const composer = new Composer(dict);
+  type(composer, ['2', '8', '4', 'g', 'j', '9', '4']);
+  assert.equal(composer.getState().converted, '大率');
+  assert.equal(composer.getState().suggestion, '領');
+
+  const chooseShuai = new Composer(dict);
+  type(chooseShuai, ['2', '8', '4', 'g', 'j', '9', '4']);
+  chooseShuai.handleKey({ key: 'ArrowDown' });
+  const opened = chooseShuai.getState();
+  const index = opened.candidates.findIndex((item) => item.text === '帥');
+  assert.equal(index >= 0, true);
+  chooseShuai.handleKey({ key: String((index % 9) + 1) });
+  assert.equal(chooseShuai.getState().composition, '大帥');
+  assert.equal(chooseShuai.getState().suggestion, '哥');
+  chooseShuai.handleKey({ key: 'Control', ctrl: true });
+  assert.equal(chooseShuai.handleKeyUp({ key: 'Control' }).composition, '大帥哥');
+
+  const afterComma = new Composer(dict);
+  type(afterComma, ['5', ';', ' ']);
+  afterComma.handleKey({ key: ',', ctrl: true });
+  type(afterComma, ['g', 'j', '9', '4']);
+  assert.equal(afterComma.getState().composition, '張，率');
+  assert.equal(afterComma.getState().suggestion, '領');
+});
+
+test('suggestion can be turned off', () => {
+  const personal = loadDictionaryFromDisk();
+  personal.setPersonalFreq({ 張家誠: 5000 });
+  const composer = new Composer(personal);
+  composer.configure(
+    { ...DEFAULT_SETTINGS, suggestionEnabled: false },
+    { chars: {}, phrases: {}, custom: {} },
+    [{ text: '張家誠', reading: 'ㄓㄤ ㄐㄧㄚ ㄔㄥˊ' }],
+  );
+  type(composer, ['5', ';']);
+  composer.handleKey({ key: ' ' });
+  assert.equal(composer.getState().converted, '張');
+  assert.equal(composer.getState().suggestion, '');
 });
 

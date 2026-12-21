@@ -34,6 +34,7 @@ $tsf = @(
   'native\src\tsf\register.cpp',
   'native\src\tsf\text_service.cpp',
   'native\src\tsf\candidate_window.cpp',
+  'native\src\tsf\ghost_window.cpp',
   'native\src\tsf\symbol_window.cpp',
   'native\src\tsf\langbar.cpp',
   'native\src\tsf\ime_ui.cpp',

@@ -34,6 +34,8 @@ struct ComposerState {
   int targetOffset = 0;
   std::string targetText;
   bool fullWidth = false;
+  std::string suggestion;
+  std::string suggestionText;
 };
 
 class Composer {
@@ -80,6 +82,7 @@ class Composer {
   void MoveCandidateOnPage(int delta);
   void MoveCursor(int delta);
   void MoveCursorTo(int position);
+  void RestoreAllReadings();
   void Backspace(bool restoreReading);
   void InsertLiteral(const std::string& text);
   void InsertOrCommit(const std::string& text);
@@ -88,6 +91,8 @@ class Composer {
   void CommitText(const std::string& text);
   bool IsComposing() const;
   void CloseCandidates();
+  void RefreshSuggestion();
+  void AcceptSuggestion();
 
   Dictionary* dict_;
   std::string mode_ = "zh";
@@ -102,7 +107,13 @@ class Composer {
   std::string lastCommit_;
   bool shiftArmed_ = false;
   bool shiftHeld_ = false;
+  bool ctrlArmed_ = false;
+  bool ctrlHeld_ = false;
   bool fullWidth_ = false;
+  std::string suggestionText_;
+  std::string suggestionReading_;
+  std::string suggestionRemainder_;
+  int suggestionStart_ = 0;
   ComposerState state_;
 };
 

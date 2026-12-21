@@ -27,7 +27,9 @@ class CandidateWindow {
   void Paint(HDC hdc);
   void OnClick(int x, int y);
   bool EnsureText();
+  bool EnsureFont();
   void ReleaseText();
+  std::wstring face_;
   IDWriteTextLayout* CreateLineLayout(const std::wstring& text, float width, float height);
   float MeasureText(const std::wstring& text);
   int ContentWidth(int maxWidth);

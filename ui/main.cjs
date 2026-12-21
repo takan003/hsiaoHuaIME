@@ -1,4 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const freq = require('./freq.cjs');
@@ -57,8 +58,81 @@ function saveUserFreq(added) {
 
 const allowed = new Set([
   'https://github.com/takan003/hsiaoHuaIME',
+  'https://github.com/takan003/hsiaoHuaIME/releases',
+  'https://github.com/takan003/hsiaoHuaIME/releases/latest',
+  'https://takan003.duckdns.org/hsiaoHuaIME',
+  'https://takan003.duckdns.org/?from=hsiaoHuaIME',
   'https://p.ecpay.com.tw/36FF207',
 ]);
+
+const RELEASE_DOWNLOAD = /^https:\/\/github\.com\/takan003\/hsiaoHuaIME\/releases\/download\/v?\d+\.\d+\.\d+\/HsiaoHuaIME-\d+\.\d+\.\d+-setup\.exe$/;
+const RELEASE_PAGE = /^https:\/\/github\.com\/takan003\/hsiaoHuaIME\/releases\/tag\/v?\d+\.\d+\.\d+$/;
+const LATEST_RELEASE_API = 'https://api.github.com/repos/takan003/hsiaoHuaIME/releases/latest';
+
+function currentVersion() {
+  try {
+    return String(JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8')).version || '0.0.0');
+  } catch {
+    return '0.0.0';
+  }
+}
+
+function versionParts(value) {
+  const match = String(value || '').trim().replace(/^v/i, '').match(/^(\d+)\.(\d+)\.(\d+)/);
+  return match ? match.slice(1).map(Number) : null;
+}
+
+function compareVersions(left, right) {
+  const a = versionParts(left);
+  const b = versionParts(right);
+  if (!a || !b) return 0;
+  for (let i = 0; i < 3; i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return 0;
+}
+
+function allowedUrl(url) {
+  return allowed.has(url) || RELEASE_DOWNLOAD.test(url) || RELEASE_PAGE.test(url);
+}
+
+async function checkLatestVersion() {
+  const current = currentVersion();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(LATEST_RELEASE_API, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': `HsiaoHuaIME/${current}`,
+      },
+      signal: controller.signal,
+    });
+    if (!response.ok) return { ok: false, current, error: '暫時無法取得最新版本' };
+    const data = await response.json();
+    const latest = String(data.tag_name || data.name || '').replace(/^v/i, '');
+    if (!versionParts(latest)) return { ok: false, current, error: '最新版本資料無法辨識' };
+    const setup = Array.isArray(data.assets)
+      ? data.assets.find((asset) => RELEASE_DOWNLOAD.test(String(asset?.browser_download_url || '')))
+      : null;
+    const page = typeof data.html_url === 'string' && (allowed.has(data.html_url) || RELEASE_PAGE.test(data.html_url))
+      ? data.html_url
+      : 'https://github.com/takan003/hsiaoHuaIME/releases/latest';
+    return {
+      ok: true,
+      current,
+      latest,
+      notes: String(data.body || '').trim(),
+      page,
+      download: setup?.browser_download_url || page,
+      newer: compareVersions(latest, current) > 0,
+    };
+  } catch {
+    return { ok: false, current, error: '暫時無法取得最新版本' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function pageFromArgv(argv) {
   const hit = argv.find((item) => item.startsWith('--page='));
@@ -137,10 +211,38 @@ ipcMain.on('fit', (_event, size) => {
 });
 
 ipcMain.on('open', (_event, url) => {
-  if (allowed.has(url)) shell.openExternal(url);
+  if (allowedUrl(url)) shell.openExternal(url);
 });
 
-ipcMain.handle('settings:load', () => readJson('settings.json', {
+ipcMain.handle('version:check', () => checkLatestVersion());
+
+let fontCache = null;
+
+function listInstalledFonts() {
+  if (fontCache) return fontCache;
+  try {
+    const output = execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Add-Type -AssemblyName System.Drawing; [System.Drawing.FontFamily]::Families | ForEach-Object { $_.Name }',
+      ],
+      { encoding: 'utf8', windowsHide: true, timeout: 20000 },
+    );
+    fontCache = [...new Set(output.replace(/^\uFEFF/, '').split(/\r?\n/).map((name) => name.trim()).filter((name) => name && !/[\"\\]/.test(name)))].sort((a, b) =>
+      a.localeCompare(b, 'zh-Hant'),
+    );
+    if (!fontCache.length) fontCache = ['Microsoft JhengHei UI', 'Microsoft JhengHei', 'PMingLiU', 'MingLiU', 'DFKai-SB'];
+  } catch {
+    fontCache = ['Microsoft JhengHei UI', 'Microsoft JhengHei', 'PMingLiU', 'MingLiU', 'DFKai-SB'];
+  }
+  return fontCache;
+}
+
+ipcMain.handle('fonts:list', () => listInstalledFonts());
+
+const DEFAULT_UI_SETTINGS = {
   layout: 'daqian',
   emoji: true,
   rareChars: true,
@@ -149,9 +251,16 @@ ipcMain.handle('settings:load', () => readJson('settings.json', {
   associationHabit: false,
   customHabit: false,
   phraseCandidates: true,
+  suggestionEnabled: true,
+  inputFont: 'Microsoft JhengHei UI',
   mcbWeight: 40,
   mineWeight: 60,
   symbolTable: 'win10',
+};
+
+ipcMain.handle('settings:load', () => ({
+  ...DEFAULT_UI_SETTINGS,
+  ...readJson('settings.json', {}),
 }));
 
 ipcMain.handle('settings:save', (_event, settings) => {

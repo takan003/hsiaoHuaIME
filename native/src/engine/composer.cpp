@@ -95,7 +95,8 @@ std::string ToFullWidth(const std::string& text, bool enabled) {
 bool MatchesActionHotkey(const ImeSettings& settings, const std::string& chord) {
   const ImeHotkeys& hotkeys = settings.hotkeys;
   return NormalizeChord(hotkeys.fullWidth) == chord || NormalizeChord(hotkeys.restoreZhuyin) == chord ||
-         NormalizeChord(hotkeys.punctuationMenu) == chord || NormalizeChord(hotkeys.openCandidates) == chord ||
+         NormalizeChord(hotkeys.restoreAllZhuyin) == chord || NormalizeChord(hotkeys.punctuationMenu) == chord ||
+         NormalizeChord(hotkeys.openCandidates) == chord ||
          (NormalizeChord(hotkeys.toggleMode) != "Shift" && NormalizeChord(hotkeys.toggleMode) == chord) ||
          !PunctuationForChord(settings, chord).empty();
 }
@@ -105,6 +106,12 @@ std::string FirstHanOrSelf(const std::vector<std::string>& options, const std::s
     if (IsHanChar(text)) return text;
   }
   return fallback;
+}
+
+SyllableBuilder BuilderFromReading(const std::string& reading) {
+  SyllableBuilder builder;
+  for (const auto& symbol : Utf8Chars(reading)) builder.Accept(symbol);
+  return builder;
 }
 
 }  // namespace
@@ -119,6 +126,12 @@ const ComposerState& Composer::HandleKeyUp(const KeyEvent& event) {
     shiftArmed_ = false;
     shiftHeld_ = false;
     if (tapped && NormalizeChord(dict_->Settings().hotkeys.toggleMode) == "Shift") ToggleMode();
+  }
+  if (event.key == "Control") {
+    const bool tapped = ctrlArmed_;
+    ctrlArmed_ = false;
+    ctrlHeld_ = false;
+    if (tapped) AcceptSuggestion();
   }
   Refresh();
   return state_;
@@ -139,6 +152,16 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
   }
   shiftArmed_ = false;
 
+  if (key == "Control") {
+    if (!ctrlHeld_) {
+      ctrlHeld_ = true;
+      ctrlArmed_ = true;
+    }
+    Refresh();
+    return state_;
+  }
+  ctrlArmed_ = false;
+
   if (event.meta || event.alt) {
     Refresh();
     return state_;
@@ -158,6 +181,11 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
   }
   if (NormalizeChord(hotkeys.restoreZhuyin) == chord) {
     if (IsComposing()) Backspace(true);
+    Refresh();
+    return state_;
+  }
+  if (NormalizeChord(hotkeys.restoreAllZhuyin) == chord) {
+    if (IsComposing()) RestoreAllReadings();
     Refresh();
     return state_;
   }
@@ -332,6 +360,7 @@ bool Composer::Consumes(const KeyEvent& event) const {
   const std::string chord = ChordOf(event);
   if (MatchesActionHotkey(dict_->Settings(), chord)) {
     if (NormalizeChord(dict_->Settings().hotkeys.restoreZhuyin) == chord) return IsComposing();
+    if (NormalizeChord(dict_->Settings().hotkeys.restoreAllZhuyin) == chord) return IsComposing();
     if (NormalizeChord(dict_->Settings().hotkeys.openCandidates) == chord) {
       return IsComposing() || candidatesOpen_ || punctuationOpen_;
     }
@@ -442,6 +471,10 @@ void Composer::ResetComposition() {
   cursor_ = 0;
   caret_ = 0;
   CloseCandidates();
+  suggestionText_.clear();
+  suggestionReading_.clear();
+  suggestionRemainder_.clear();
+  suggestionStart_ = 0;
   Refresh();
 }
 
@@ -471,6 +504,9 @@ void Composer::Refresh() {
   state_.candidatesOpen = candidatesOpen_ || punctuationOpen_;
   state_.commit = lastCommit_;
   state_.fullWidth = fullWidth_;
+  RefreshSuggestion();
+  state_.suggestion = suggestionRemainder_;
+  state_.suggestionText = suggestionText_;
 }
 
 bool Composer::HandleCandidateKeys(const std::string& key) {
@@ -928,6 +964,20 @@ void Composer::MoveCursorTo(int position) {
   CloseCandidates();
 }
 
+void Composer::RestoreAllReadings() {
+  CloseCandidates();
+  if (!current_.Empty()) FinalizeCurrent(true);
+  for (auto& slot : slots_) {
+    if (slot.literal) continue;
+    const std::string reading = DisplayReading(slot.builder.Reading());
+    if (reading.empty()) continue;
+    slot.text = reading;
+    slot.locked = true;
+    slot.fromPhrase = false;
+  }
+  cursor_ = TargetIndex();
+}
+
 void Composer::Backspace(bool restoreReading) {
   CloseCandidates();
   if (current_.Backspace()) return;
@@ -1034,6 +1084,81 @@ void Composer::CloseCandidates() {
   punctuationOpen_ = false;
   candidates_.clear();
   candidateIndex_ = 0;
+}
+
+void Composer::RefreshSuggestion() {
+  suggestionText_.clear();
+  suggestionReading_.clear();
+  suggestionRemainder_.clear();
+  suggestionStart_ = 0;
+  if (!dict_->Settings().suggestionEnabled) return;
+  if (mode_ != "zh" || candidatesOpen_ || punctuationOpen_) return;
+  if (!current_.Empty() || slots_.empty() || caret_ != static_cast<int>(slots_.size())) return;
+
+  // Suggestions follow the words just typed. A comma or an earlier phrase must
+  // not hide the completion for the tail, such as 帥 -> 哥.
+  size_t start = slots_.size();
+  while (start > 0) {
+    const Slot& slot = slots_[start - 1];
+    if (slot.literal || !IsHanOnly(slot.text) || Utf8Chars(slot.text).size() != 1) break;
+    --start;
+  }
+  for (size_t index = start; index < slots_.size(); ++index) {
+    std::string prefix;
+    std::vector<std::string> readings;
+    std::vector<bool> loose;
+    for (size_t i = index; i < slots_.size(); ++i) {
+      prefix += slots_[i].text;
+      readings.push_back(slots_[i].builder.Reading());
+      loose.push_back(slots_[i].loose);
+    }
+    const Completion hit = dict_->SuggestCompletion(prefix, readings, loose);
+    if (hit.remainder.empty()) continue;
+    suggestionStart_ = static_cast<int>(index);
+    suggestionText_ = hit.text;
+    suggestionReading_ = hit.reading;
+    suggestionRemainder_ = hit.remainder;
+    return;
+  }
+}
+
+void Composer::AcceptSuggestion() {
+  RefreshSuggestion();
+  if (suggestionText_.empty() || suggestionRemainder_.empty()) return;
+  const auto chars = Utf8Chars(suggestionText_);
+  std::vector<std::string> readings;
+  std::string current;
+  for (char ch : suggestionReading_) {
+    if (ch == ' ') {
+      if (!current.empty()) readings.push_back(current);
+      current.clear();
+    } else {
+      current.push_back(ch);
+    }
+  }
+  if (!current.empty()) readings.push_back(current);
+  const size_t matched = slots_.size() - static_cast<size_t>(suggestionStart_);
+  if (chars.size() != readings.size() || matched == 0 || suggestionStart_ < 0 || chars.size() <= matched) return;
+  if (!current_.Empty()) FinalizeCurrent(true);
+  for (size_t i = 0; i < matched; ++i) {
+    Slot& slot = slots_[static_cast<size_t>(suggestionStart_) + i];
+    slot.text = chars[i];
+    slot.locked = true;
+    slot.fromPhrase = true;
+  }
+  for (size_t i = matched; i < chars.size(); ++i) {
+    Slot slot;
+    slot.builder = BuilderFromReading(readings[i]);
+    slot.text = chars[i];
+    slot.locked = true;
+    slot.fromPhrase = true;
+    slots_.push_back(slot);
+  }
+  caret_ = static_cast<int>(slots_.size());
+  cursor_ = TargetIndex();
+  dict_->Learn(suggestionText_);
+  dict_->Remember(suggestionReading_, suggestionText_);
+  CloseCandidates();
 }
 
 }  // namespace wanyung

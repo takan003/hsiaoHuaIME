@@ -18,24 +18,45 @@
           <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
           <h1>小花輸入法</h1>
           <p class="english">HSIAO HUA IME</p>
+          <div class="about-actions">
+            <button class="about-action" type="button" data-url="https://takan003.duckdns.org/hsiaoHuaIME">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 3.2-6.4A2 2 0 0 1 12 3.5c.8 0 1.5.7 1.5 1.6V9H19a2 2 0 0 1 2 2.3l-1.1 7A2 2 0 0 1 18 20H7"/></svg>
+              <span>按讚</span>
+            </button>
+            <button class="about-action" type="button" data-url="https://takan003.duckdns.org/hsiaoHuaIME">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H12l-4 4v-4H7.5A2.5 2.5 0 0 1 5 12.5v-6z"/></svg>
+              <span>回饋</span>
+            </button>
+            <button class="about-action" type="button" data-url="https://p.ecpay.com.tw/36FF207">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.8C19 15.6 12 20 12 20z"/></svg>
+              <span>贊助</span>
+            </button>
+          </div>
           <dl>
             <div>
-              <dt>版本</dt>
-              <dd>2026.12.20 version 1.0</dd>
+              <dt>公開版本</dt>
+              <dd class="public-version">檢查中…</dd>
             </div>
             <div>
-              <dt>作者</dt>
+              <dt>安裝版本</dt>
+              <dd class="installed-version">1.0.1</dd>
+            </div>
+            <div>
+              <dt>作者姓名</dt>
               <dd>張家誠 (Chang, Chia-Cheng)</dd>
             </div>
             <div>
-              <dt>網站</dt>
+              <dt>程式網址</dt>
               <dd><button class="link" type="button" data-url="https://github.com/takan003/hsiaoHuaIME">https://github.com/takan003/hsiaoHuaIME</button></dd>
             </div>
-            <div>
-              <dt>贊助</dt>
-              <dd><button class="link" type="button" data-url="https://p.ecpay.com.tw/36FF207">https://p.ecpay.com.tw/36FF207</button></dd>
-            </div>
           </dl>
+          <p class="version-download" hidden>
+            <button class="link" type="button">下載新版安裝檔</button>
+          </p>
+          <div class="card updates">
+            <p class="label">更新資訊</p>
+            <ul class="update-list"></ul>
+          </div>
         </section>
 
         <section id="settings" class="panel settings" hidden>
@@ -43,9 +64,9 @@
           <p class="english">小花輸入法</p>
           <div class="tabs" role="tablist">
             <button type="button" class="tab active" data-tab="about" role="tab" aria-selected="true">說明</button>
-            <button type="button" class="tab" data-tab="keyboard" role="tab" aria-selected="false">鍵盤</button>
+            <button type="button" class="tab" data-tab="keyboard" role="tab" aria-selected="false">系統設定</button>
             <button type="button" class="tab" data-tab="hotkeys" role="tab" aria-selected="false">熱鍵/符號</button>
-            <button type="button" class="tab" data-tab="candidates" role="tab" aria-selected="false">候選字</button>
+            <button type="button" class="tab" data-tab="candidates" role="tab" aria-selected="false">選用字</button>
             <button type="button" class="tab" data-tab="phrases" role="tab" aria-selected="false">詞語</button>
           </div>
 
@@ -53,24 +74,45 @@
             <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
             <h1>小花輸入法</h1>
             <p class="english">HSIAO HUA IME</p>
+            <div class="about-actions">
+              <button class="about-action" type="button" data-url="https://takan003.duckdns.org/hsiaoHuaIME">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 3.2-6.4A2 2 0 0 1 12 3.5c.8 0 1.5.7 1.5 1.6V9H19a2 2 0 0 1 2 2.3l-1.1 7A2 2 0 0 1 18 20H7"/></svg>
+                <span>按讚</span>
+              </button>
+              <button class="about-action" type="button" data-url="https://takan003.duckdns.org/hsiaoHuaIME">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6.5A2.5 2.5 0 0 1 7.5 4h9A2.5 2.5 0 0 1 19 6.5v6A2.5 2.5 0 0 1 16.5 15H12l-4 4v-4H7.5A2.5 2.5 0 0 1 5 12.5v-6z"/></svg>
+                <span>回饋</span>
+              </button>
+              <button class="about-action" type="button" data-url="https://p.ecpay.com.tw/36FF207">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.2A3.8 3.8 0 0 1 12 8a3.8 3.8 0 0 1 7 2.8C19 15.6 12 20 12 20z"/></svg>
+                <span>贊助</span>
+              </button>
+            </div>
             <dl>
               <div>
-                <dt>版本</dt>
-                <dd>2026.12.20 version 1.0</dd>
+                <dt>公開版本</dt>
+                <dd class="public-version">檢查中…</dd>
               </div>
               <div>
-                <dt>作者</dt>
+                <dt>安裝版本</dt>
+                <dd class="installed-version">1.0.1</dd>
+              </div>
+              <div>
+                <dt>作者姓名</dt>
                 <dd>張家誠 (Chang, Chia-Cheng)</dd>
               </div>
               <div>
-                <dt>網站</dt>
+                <dt>程式網址</dt>
                 <dd><button class="link" type="button" data-url="https://github.com/takan003/hsiaoHuaIME">https://github.com/takan003/hsiaoHuaIME</button></dd>
               </div>
-              <div>
-                <dt>贊助</dt>
-                <dd><button class="link" type="button" data-url="https://p.ecpay.com.tw/36FF207">https://p.ecpay.com.tw/36FF207</button></dd>
-              </div>
             </dl>
+            <p class="version-download" hidden>
+              <button class="link" type="button">下載新版安裝檔</button>
+            </p>
+            <div class="card updates">
+              <p class="label">更新資訊</p>
+              <ul class="update-list"></ul>
+            </div>
           </div>
 
           <div class="tab-panel" data-panel="keyboard" hidden>
@@ -82,6 +124,11 @@
                 <option value="hsu">許氏</option>
                 <option value="jingye">精業</option>
               </select>
+            </div>
+            <div class="card">
+              <p class="label">字型</p>
+              <p class="note">輸入期間的待用字與候選字會使用這個字型。</p>
+              <select id="inputFont"></select>
             </div>
           </div>
 
@@ -125,6 +172,7 @@
                 <li><span>Enter</span><span>確認目前候選字</span></li>
                 <li><span>Esc</span><span>關閉候選字</span></li>
                 <li><span>Backspace</span><span>刪除前一個字</span></li>
+                <li><span>Ctrl</span><span>套用後面的半透明待用字</span></li>
               </ul>
               <div class="freq-actions">
                 <button id="hotkeyReset" type="button">恢復預設熱鍵</button>
@@ -135,9 +183,14 @@
 
           <div class="tab-panel" data-panel="candidates" hidden>
             <div class="card">
-              <p class="label">候選字</p>
+              <p class="label">選用字</p>
               <label class="check"><input id="emoji" type="checkbox" /> 啟用 emoji</label>
               <label class="check"><input id="rareChars" type="checkbox" /> 啟用生難字</label>
+            </div>
+            <div class="card">
+              <p class="label">待用字</p>
+              <label class="check"><input id="suggestionEnabled" type="checkbox" /> 啟用待用字</label>
+              <p class="note">打出字後，後面以半透明字顯示加權後最常用的詞，輕按 Ctrl 可直接套用。</p>
             </div>
             <div class="card">
               <p class="label">候選字習慣</p>

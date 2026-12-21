@@ -174,6 +174,20 @@ int wmain(int argc, wchar_t** argv) {
     }
     {
       wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"s", "u", "3", "c", "l", "3"});
+      wanyung::KeyEvent restoreAll;
+      restoreAll.key = "ArrowDown";
+      restoreAll.ctrl = true;
+      if (!composer.Consumes(restoreAll)) failures += Fail("ctrl down consumes", "passed through", "consumed");
+      composer.HandleKey(restoreAll);
+      if (composer.State().composition != "ㄋㄧˇㄏㄠˇ") {
+        failures += Fail("ctrl down", composer.State().composition, "ㄋㄧˇㄏㄠˇ");
+      }
+      wanyung::Composer idle(&dict);
+      if (idle.Consumes(restoreAll)) failures += Fail("idle ctrl down", "consumed", "passed through");
+    }
+    {
+      wanyung::Composer composer(&dict);
       wanyung::KeyEvent space;
       space.key = " ";
       space.shift = true;
@@ -384,6 +398,48 @@ int wmain(int argc, wchar_t** argv) {
       star.ctrl = true;
       const auto& marked = custom.HandleKey(star);
       if (marked.commit != "★") failures += Fail("saved custom symbol", marked.commit, "★");
+    }
+    {
+      const std::wstring dir = wanyung::UserDataDir();
+      std::ofstream phrases(dir + L"\\custom-phrases.json", std::ios::binary);
+      phrases << "[{\"text\":\"張家誠\",\"reading\":\"ㄓㄤ ㄐㄧㄚ ㄔㄥˊ\"}]";
+      phrases.close();
+      std::ofstream freq(dir + L"\\user-freq.json", std::ios::binary);
+      freq << "{\"added\":{\"張家誠\":5000}}";
+      freq.close();
+      dict.SetPersonalFreqEnabled(true);
+      dict.ReloadUserData();
+      wanyung::Composer composer(&dict);
+      TypeKeys(composer, {"5", ";"});
+      composer.HandleKey(wanyung::KeyEvent{" "});
+      if (composer.State().converted != "張" || composer.State().suggestion != "家誠") {
+        failures += Fail("phrase suggestion", composer.State().converted + composer.State().suggestion, "張家誠");
+      }
+      wanyung::KeyEvent control;
+      control.key = "Control";
+      control.ctrl = true;
+      composer.HandleKey(control);
+      composer.HandleKeyUp(control);
+      if (composer.State().composition != "張家誠") {
+        failures += Fail("ctrl accept suggestion", composer.State().composition, "張家誠");
+      }
+      const auto committed = composer.HandleKey(wanyung::KeyEvent{"Enter"}).commit;
+      if (committed != "張家誠") failures += Fail("accepted suggestion commit", committed, "張家誠");
+
+      wanyung::Composer later(&dict);
+      TypeKeys(later, {"2", "8", "4", "g", "j", "9", "4"});
+      if (later.State().composition != "大率" || later.State().suggestion != "領") {
+        failures += Fail("later phrase suggestion", later.State().composition + later.State().suggestion, "大率領");
+      }
+      wanyung::Composer afterComma(&dict);
+      TypeKeys(afterComma, {"5", ";"});
+      afterComma.HandleKey(wanyung::KeyEvent{" "});
+      afterComma.InsertPaste("，");
+      TypeKeys(afterComma, {"g", "j", "9", "4"});
+      if (afterComma.State().composition != "張，率" || afterComma.State().suggestion != "領") {
+        failures += Fail("suggestion after punctuation", afterComma.State().composition + afterComma.State().suggestion,
+                         "張，率領");
+      }
     }
     if (failures == 0) std::cout << "native self-test passed\n";
     return failures == 0 ? 0 : 1;

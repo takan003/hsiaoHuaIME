@@ -33,13 +33,31 @@ const composer = new Composer(new Dictionary(data));
 function render(state: ComposerState): void {
   modeEl.textContent = state.mode === 'zh' ? '中文' : '英文';
   widthEl.textContent = state.fullWidth ? '全形' : '半形';
-  compositionEl.textContent = state.composition || '（尚未輸入）';
+  compositionEl.replaceChildren();
+  if (state.composition) {
+    compositionEl.append(state.composition);
+    if (state.suggestion) {
+      const ghost = document.createElement('span');
+      ghost.className = 'ghost';
+      ghost.textContent = state.suggestion;
+      compositionEl.append(ghost);
+    }
+  } else {
+    compositionEl.textContent = '（尚未輸入）';
+  }
+  preeditEl.replaceChildren();
   if (state.candidatesOpen && state.targetText) {
     const chars = [...state.composition];
     const target = [...state.targetText];
     preeditEl.textContent = `${chars.slice(0, state.targetOffset).join('')}【${target.join('')}】${chars.slice(state.targetOffset + target.length).join('')}`;
   } else {
-    preeditEl.textContent = state.composition;
+    preeditEl.append(state.composition);
+    if (state.suggestion) {
+      const ghost = document.createElement('span');
+      ghost.className = 'ghost';
+      ghost.textContent = state.suggestion;
+      preeditEl.append(ghost);
+    }
   }
   candidatesEl.replaceChildren();
   if (state.candidatesOpen) {

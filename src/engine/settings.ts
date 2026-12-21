@@ -7,6 +7,7 @@ export interface ImeHotkeys {
   openCandidates: string;
   punctuationMenu: string;
   restoreZhuyin: string;
+  restoreAllZhuyin: string;
   fullWidth: string;
 }
 
@@ -24,6 +25,8 @@ export interface ImeSettings {
   associationHabit: boolean;
   customHabit: boolean;
   phraseCandidates: boolean;
+  suggestionEnabled: boolean;
+  inputFont: string;
   mcbWeight: number;
   mineWeight: number;
   hotkeys: ImeHotkeys;
@@ -46,6 +49,7 @@ export const DEFAULT_HOTKEYS: ImeHotkeys = {
   openCandidates: 'ArrowDown',
   punctuationMenu: '`',
   restoreZhuyin: 'Ctrl+Backspace',
+  restoreAllZhuyin: 'Ctrl+ArrowDown',
   fullWidth: 'Shift+Space',
 };
 
@@ -72,6 +76,8 @@ export const DEFAULT_SETTINGS: ImeSettings = {
   associationHabit: false,
   customHabit: false,
   phraseCandidates: true,
+  suggestionEnabled: true,
+  inputFont: 'Microsoft JhengHei UI',
   mcbWeight: 40,
   mineWeight: 60,
   hotkeys: { ...DEFAULT_HOTKEYS },

@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('wanyung', {
   open(url) {
     ipcRenderer.send('open', url);
   },
+  checkLatest() {
+    return ipcRenderer.invoke('version:check');
+  },
   onPage(callback) {
     ipcRenderer.on('page', (_event, page) => callback(page));
   },
@@ -15,6 +18,9 @@ contextBridge.exposeInMainWorld('wanyung', {
   },
   loadSettings() {
     return ipcRenderer.invoke('settings:load');
+  },
+  listFonts() {
+    return ipcRenderer.invoke('fonts:list');
   },
   saveSettings(settings) {
     return ipcRenderer.invoke('settings:save', settings);

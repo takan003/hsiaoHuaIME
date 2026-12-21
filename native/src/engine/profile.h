@@ -11,6 +11,7 @@ struct ImeHotkeys {
   std::string openCandidates = "ArrowDown";
   std::string punctuationMenu = "`";
   std::string restoreZhuyin = "Ctrl+Backspace";
+  std::string restoreAllZhuyin = "Ctrl+ArrowDown";
   std::string fullWidth = "Shift+Space";
 };
 
@@ -30,6 +31,8 @@ struct ImeSettings {
   bool associationHabit = false;
   bool customHabit = false;
   bool phraseCandidates = true;
+  bool suggestionEnabled = true;
+  std::string inputFont = "Microsoft JhengHei UI";
   int mcbWeight = 40;
   int mineWeight = 60;
   std::string symbolTable = "win10";
