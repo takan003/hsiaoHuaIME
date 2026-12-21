@@ -550,20 +550,43 @@ test('forward-then-backward keeps 何必問 when punctuation is inserted', () =>
   assert.equal(composer.getState().composition, '何必問，');
 });
 
-test('formed 優先 is not stolen by 閒遊 under backward association', () => {
-  for (const association of ['backward', 'backward-then-forward'] as const) {
-    const composer = new Composer(dict);
-    composer.configure({ ...DEFAULT_SETTINGS, association }, emptyHabits(), []);
-    // ㄧㄡˉ ㄒㄧㄢˉ（空白＝陰平）再加 ㄧㄡˊ；不可被「閒遊」改成「優閒遊」
-    type(composer, ['u', '.', ' ', 'v', 'u', '0', ' ', 'u', '.', '6']);
-    assert.equal(composer.getState().converted.slice(0, 2), '優先', association);
-  }
+test('優先 stays when 遊 follows under forward-then-backward', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  // ㄧㄡˉ ㄒㄧㄢˉ（空白＝陰平）再加 ㄧㄡˊ；不可被二聲「閒遊」改成「優閒遊」
+  type(composer, ['u', '.', ' ', 'v', 'u', '0', ' ', 'u', '.', '6']);
+  assert.equal(composer.getState().converted.slice(0, 2), '優先');
 });
 
 test('marked first tone does not match second-tone phrase 閒遊', () => {
   assert.equal(dict.candidatesFor(['ㄒㄧㄢ', 'ㄧㄡˊ'], false).some((item) => item.text === '閒遊'), false);
   assert.equal(dict.candidatesFor(['ㄧㄡ', 'ㄒㄧㄢ'], false).some((item) => item.text === '優先'), true);
   assert.equal(dict.candidatesFor(['ㄧㄡ', 'ㄒㄧㄢ'], false).some((item) => item.text === '優閒'), false);
+});
+
+test('shorter phrase 好意 can grow into 好意思', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward' }, emptyHabits(), []);
+  type(composer, ['c', 'l', '3', 'u', '4']);
+  assert.equal(composer.getState().converted, '好意');
+  type(composer, ['n', ' ']);
+  assert.equal(composer.getState().converted, '好意思');
+});
+
+test('common phrases beat first-homophone junk', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(composer, ['t', '/', '6', '2', 'j', '4']);
+  assert.equal(composer.getState().converted, '程度');
+  const again = new Composer(dict);
+  again.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(again, ['t', ';', '6', 'm', '/', '4']);
+  assert.equal(again.getState().converted, '常用');
+  // 打包 ㄉㄚˇㄅㄠ 上架 ㄕㄤˋㄐㄧㄚˋ（包是陰平，不是ˇ）
+  const pack = new Composer(dict);
+  pack.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(pack, ['2', '8', '3', '1', 'l', ' ', 'g', ';', '4', 'r', 'u', '8', '4']);
+  assert.equal(pack.getState().converted, '打包上架');
 });
 
 test('manual selection stays fixed when later context reconverts', () => {

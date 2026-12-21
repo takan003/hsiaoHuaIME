@@ -651,13 +651,10 @@ void Composer::ConvertRange() {
   for (int i = 0; i < n; ++i) {
     if (slots_[static_cast<size_t>(i)].locked) freezeEnd = i;
   }
-  // Already-formed phrases must not be broken by later syllables, even under
-  // backward association (e.g. 優先 + 遊 must stay 優先…, not 優閒遊).
-  const std::string& mode = dict_->Settings().association;
-  const bool protectFormedPhrases = mode != "off";
-  auto frozen = [&](int index) {
-    return index <= freezeEnd || slots_[static_cast<size_t>(index)].locked ||
-           (protectFormedPhrases && slots_[static_cast<size_t>(index)].fromPhrase);
+  // Only user-locked syllables are frozen. Phrase choice is decided by dictionary
+  // frequency + length bonus each time (好意→好意思, 常用詞→常用詞語).
+  auto hardFrozen = [&](int index) {
+    return index <= freezeEnd || slots_[static_cast<size_t>(index)].locked;
   };
 
   struct PathState {
@@ -694,7 +691,7 @@ void Composer::ConvertRange() {
     const Slot& currentSlot = slots_[static_cast<size_t>(i)];
 
     for (const auto& state : incoming) {
-      if (frozen(i)) {
+      if (hardFrozen(i)) {
         const auto chars = Utf8Chars(currentSlot.text);
         PathState next;
         next.score = state.score + 50 + ContextScore(state.lastChar, currentSlot.text, i + 1);
@@ -707,20 +704,24 @@ void Composer::ConvertRange() {
       }
 
       for (int len = 1; len <= std::min(6, n - i); ++len) {
-        bool blocked = false;
+        bool hardBlocked = false;
         bool loose = false;
         std::vector<std::string> readings;
         for (int offset = 0; offset < len; ++offset) {
           const Slot& slot = slots_[static_cast<size_t>(i + offset)];
-          if (frozen(i + offset)) blocked = true;
+          if (hardFrozen(i + offset)) hardBlocked = true;
           loose = loose || slot.loose;
           readings.push_back(slot.builder.Reading());
         }
-        if (blocked) break;
+        if (hardBlocked) break;
 
         std::vector<std::string> texts;
+        std::vector<std::string> dictionaryTexts;
         for (const auto& item : dict_->CandidatesFor(readings, loose)) {
-          if (static_cast<int>(Utf8Chars(item.text).size()) == len && IsHanOnly(item.text)) texts.push_back(item.text);
+          if (static_cast<int>(Utf8Chars(item.text).size()) == len && IsHanOnly(item.text)) {
+            texts.push_back(item.text);
+            dictionaryTexts.push_back(item.text);
+          }
           if (texts.size() >= 12) break;
         }
         if (texts.empty()) {
@@ -733,17 +734,34 @@ void Composer::ConvertRange() {
           texts.push_back(fallback);
         }
 
-        // Only when extending after an already-protected phrase: keep the
-        // primary character for a lone trailing syllable (何必 + 問, not 文).
+        // Prefer the primary char after a phrase only when this syllable cannot
+        // form a dictionary word with the previous syllable (何必+問, not 文;
+        // but 詞+語 → 詞語 must still win over 與).
         std::string primary;
-        if (protectFormedPhrases && len == 1 && i > 0 && frozen(i - 1) && !readings.empty()) {
-          primary = FirstHanOrSelf(dict_->LookupChars(readings[0], slots_[static_cast<size_t>(i)].loose), "");
+        if (len == 1 && i > 0 && slots_[static_cast<size_t>(i - 1)].fromPhrase && !readings.empty()) {
+          const Slot& prev = slots_[static_cast<size_t>(i - 1)];
+          bool pairExists = false;
+          for (const auto& item : dict_->CandidatesFor({prev.builder.Reading(), readings[0]}, prev.loose || slots_[static_cast<size_t>(i)].loose)) {
+            if (static_cast<int>(Utf8Chars(item.text).size()) == 2) {
+              pairExists = true;
+              break;
+            }
+          }
+          if (!pairExists) {
+            primary = FirstHanOrSelf(dict_->LookupChars(readings[0], slots_[static_cast<size_t>(i)].loose), "");
+          }
         }
         for (const auto& text : texts) {
           const auto chars = Utf8Chars(text);
+          const bool fromDictionary =
+              std::find(dictionaryTexts.begin(), dictionaryTexts.end(), text) != dictionaryTexts.end();
+          std::string previousText;
+          for (int offset = 0; offset < len; ++offset) previousText += slots_[static_cast<size_t>(i + offset)].text;
+          const double keepPhrase = fromDictionary && len > 1 && text == previousText ? 1.5 : 0.0;
           PathState next;
           next.score = state.score + ContextScore(state.lastChar, text, i + len) +
                        0.18 * dict_->Score(text, readings.empty() ? "" : readings[0]) +
+                       (fromDictionary ? 2.5 * (len - 1) : 0.0) + keepPhrase +
                        (!primary.empty() && text == primary ? 8.0 : 0.0);
           next.prevPos = i;
           next.prevChar = state.lastChar;
@@ -781,7 +799,7 @@ void Composer::ConvertRange() {
   std::vector<Slot> nextSlots;
   int slotIndex = 0;
   for (const auto& piece : pieces) {
-    if (slotIndex < n && frozen(slotIndex)) {
+    if (slotIndex < n && hardFrozen(slotIndex)) {
       Slot slot = slots_[static_cast<size_t>(slotIndex)];
       nextSlots.push_back(slot);
       slotIndex += 1;
@@ -806,7 +824,7 @@ void Composer::ConvertRange() {
 
   for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {
     auto& slot = slots_[static_cast<size_t>(i)];
-    if (frozen(i)) continue;
+    if (hardFrozen(i)) continue;
     slot.text = FirstHanOrSelf(dict_->LookupChars(slot.builder.Reading(), slot.loose), slot.builder.Reading());
   }
 }

@@ -527,13 +527,9 @@ export class Composer {
     const n = this.slots.length;
     if (n === 0) return;
     const freezeEnd = this.slots.reduce((end, slot, index) => (slot.locked ? index : end), -1);
-    // Already-formed phrases must not be broken by later syllables, even under
-    // backward association (e.g. 優先 + 遊 must stay 優先…, not 優閒遊).
-    const protectFormedPhrases = this.settings.association !== 'off';
-    const frozen = (index: number) =>
-      index <= freezeEnd ||
-      Boolean(this.slots[index]?.locked) ||
-      (protectFormedPhrases && Boolean(this.slots[index]?.fromPhrase));
+    // Only user-locked syllables are frozen. Phrase choice is decided by dictionary
+    // frequency + length bonus each time (好意→好意思, 常用詞→常用詞語).
+    const hardFrozen = (index: number) => index <= freezeEnd || Boolean(this.slots[index]?.locked);
 
     interface PathState {
       score: number;
@@ -561,7 +557,7 @@ export class Composer {
       const currentSlot = this.slots[i]!;
 
       for (const state of incoming) {
-        if (frozen(i)) {
+        if (hardFrozen(i)) {
           const text = currentSlot.text;
           const lastChar = [...text].at(-1) ?? state.lastChar;
           remember(i + 1, {
@@ -576,7 +572,7 @@ export class Composer {
 
         for (let len = 1; len <= Math.min(6, n - i); len += 1) {
           const span = this.slots.slice(i, i + len);
-          if (span.some((_, offset) => frozen(i + offset))) break;
+          if (span.some((_, offset) => hardFrozen(i + offset))) break;
           const readings = span.map((slot) => slot.builder.reading);
           const loose = span.some((slot) => slot.loose);
           const options = this.dict
@@ -587,20 +583,32 @@ export class Composer {
             .map((reading, offset) => this.dict.lookupChars(reading, span[offset]?.loose).find((text) => /^\p{Script=Han}$/u.test(text)) ?? reading)
             .join('');
           const texts = options.length ? options.map((item) => item.text) : [fallback];
-          // Only when extending after an already-protected phrase: keep the
-          // primary character for a lone trailing syllable (何必 + 問, not 文).
-          const afterProtectedPhrase = protectFormedPhrases && i > 0 && frozen(i - 1);
-          const primary =
-            afterProtectedPhrase && len === 1
-              ? this.dict.lookupChars(readings[0] ?? '', span[0]?.loose).find((text) => /^\p{Script=Han}$/u.test(text))
-              : undefined;
+          // Prefer the primary char after a phrase only when this syllable cannot
+          // form a dictionary word with the previous syllable (何必+問, not 文;
+          // but 詞+語 → 詞語 must still win over 與).
+          const afterPhrase = i > 0 && Boolean(this.slots[i - 1]?.fromPhrase) && len === 1;
+          let primary: string | undefined;
+          if (afterPhrase) {
+            const prev = this.slots[i - 1]!;
+            const pairExists = this.dict
+              .candidatesFor([prev.builder.reading, readings[0] ?? ''], prev.loose || Boolean(span[0]?.loose))
+              .some((item) => [...item.text].length === 2);
+            if (!pairExists) {
+              primary = this.dict.lookupChars(readings[0] ?? '', span[0]?.loose).find((text) => /^\p{Script=Han}$/u.test(text));
+            }
+          }
           for (const text of texts) {
             const lastChar = [...text].at(-1) ?? state.lastChar;
+            const fromDictionary = options.some((item) => item.text === text);
+            const keepPhrase =
+              fromDictionary && len > 1 && text === span.map((slot) => slot.text).join('') ? 1.5 : 0;
             remember(i + len, {
               score:
                 state.score +
                 this.contextScore(state.lastChar, text, i + len) +
                 0.18 * this.dict.score(text, readings[0] ?? '') +
+                (fromDictionary ? 2.5 * (len - 1) : 0) +
+                keepPhrase +
                 (primary && text === primary ? 8 : 0),
               prevPos: i,
               prevChar: state.lastChar,
@@ -634,7 +642,7 @@ export class Composer {
     let slotIndex = 0;
     for (const piece of pieces) {
       const current = this.slots[slotIndex];
-      if (current && frozen(slotIndex)) {
+      if (current && hardFrozen(slotIndex)) {
         nextSlots.push({ ...current, text: current.text });
         slotIndex += 1;
         continue;
@@ -654,9 +662,9 @@ export class Composer {
       return;
     }
 
-    this.slots = this.slots.map((slot) => ({
+    this.slots = this.slots.map((slot, index) => ({
       ...slot,
-      text: slot.locked || this.slots.indexOf(slot) <= freezeEnd ? slot.text : (this.dict.lookupChars(slot.builder.reading, slot.loose)[0] ?? slot.builder.reading),
+      text: hardFrozen(index) ? slot.text : (this.dict.lookupChars(slot.builder.reading, slot.loose)[0] ?? slot.builder.reading),
     }));
   }
 
