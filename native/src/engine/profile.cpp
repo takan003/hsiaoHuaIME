@@ -8,7 +8,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 std::string ReadUtf8(const std::wstring& path) {
@@ -181,7 +181,6 @@ bool LoadSettings(ImeSettings& settings) {
   settings.associationHabit = JsonBool(json, "associationHabit", settings.associationHabit);
   settings.customHabit = JsonBool(json, "customHabit", settings.customHabit);
   settings.phraseCandidates = JsonBool(json, "phraseCandidates", settings.phraseCandidates);
-  settings.suggestionEnabled = JsonBool(json, "suggestionEnabled", settings.suggestionEnabled);
   settings.inputFont = JsonString(json, "inputFont", settings.inputFont);
   if (settings.inputFont.empty()) settings.inputFont = "Microsoft JhengHei UI";
   settings.mcbWeight = ClampWeight(JsonInt(json, "mcbWeight", settings.mcbWeight), settings.mcbWeight);
@@ -346,4 +345,4 @@ unsigned long long UserDataStamp() {
   return stamp;
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

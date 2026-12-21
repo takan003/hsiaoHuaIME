@@ -7,24 +7,13 @@
 #include <unordered_map>
 #include <vector>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 struct Candidate {
   std::string text;
   std::string reading;
   double score = 0;
   int start = -1;
-};
-
-struct PhraseHint {
-  std::string text;
-  std::string reading;
-};
-
-struct Completion {
-  std::string text;
-  std::string reading;
-  std::string remainder;
 };
 
 class Dictionary {
@@ -45,15 +34,12 @@ class Dictionary {
   double SequenceScore(const std::string& prev, const std::string& text) const;
   double CharLogProb(const std::string& prev, const std::string& current) const;
   std::vector<Candidate> CandidatesFor(const std::vector<std::string>& readings, bool loose) const;
-  Completion SuggestCompletion(const std::string& prefix, const std::vector<std::string>& readings,
-                               const std::vector<bool>& loose) const;
 
  private:
   bool HasEmoji(const std::string& text) const;
   bool IsRareText(const std::string& text) const;
   bool InBig5(const std::string& character) const;
-  bool MatchesMarkedTones(const std::string& text, const std::vector<std::string>& readings) const;
-  void BuildPrefixIndex();
+  bool MatchesMarkedTones(const std::string& text, const std::vector<std::string>& readings, bool loose) const;
 
   std::unordered_map<std::string, std::vector<std::string>> charsExact_;
   std::unordered_map<std::string, std::vector<std::string>> charsToneless_;
@@ -68,7 +54,6 @@ class Dictionary {
   ImeSettings settings_;
   UserHabits habits_;
   std::vector<CustomPhrase> custom_;
-  std::unordered_map<std::string, std::vector<PhraseHint>> prefixIndex_;
   unsigned long long userStamp_ = 0;
   bool personalFreqEnabled_ = true;
   bool personalDirty_ = false;
@@ -78,4 +63,4 @@ class Dictionary {
   double vocabSize_ = 1;
 };
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

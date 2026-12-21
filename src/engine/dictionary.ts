@@ -15,7 +15,6 @@ export class Dictionary {
   private habits: UserHabits = emptyHabits();
   private custom: CustomPhrase[] = [];
   private big5 = new Set<string>();
-  private prefixIndex = new Map<string, Array<{ text: string; reading: string }>>();
 
   constructor(data: DictionaryData) {
     this.data = data;
@@ -25,7 +24,6 @@ export class Dictionary {
     this.vocabSize = Math.max(Object.keys(data.charFreq ?? {}).length, 1);
     this.big5 = new Set([...(data.big5Han ?? '')]);
     this.refreshPersonalTotal();
-    this.buildPrefixIndex();
   }
 
   currentSettings(): ImeSettings {
@@ -36,7 +34,6 @@ export class Dictionary {
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...settings,
-      suggestionEnabled: settings.suggestionEnabled !== false,
       inputFont: settings.inputFont || DEFAULT_SETTINGS.inputFont,
       mcbWeight: clampWeight(settings.mcbWeight, DEFAULT_SETTINGS.mcbWeight),
       mineWeight: clampWeight(settings.mineWeight, DEFAULT_SETTINGS.mineWeight),
@@ -130,7 +127,7 @@ export class Dictionary {
     const exactKey = readings.join('-');
     const looseKey = readings.map(stripTone).join('-');
     let found: string[] = [];
-    if (!loose && readings.every((reading) => hasTone(reading) || Boolean(this.data.charsExact[reading]?.length))) {
+    if (!loose && readings.every((reading) => hasTone(reading) || Boolean(this.data.charsExact[stripTone(reading)]?.length))) {
       const exact = this.data.phrasesExact[exactKey];
       if (exact?.length) found = exact;
     }
@@ -138,15 +135,22 @@ export class Dictionary {
     const extra = this.custom
       .filter((item) => item.reading === readings.join(' ') || (loose && item.reading.split(' ').map(stripTone).join(' ') === readings.map(stripTone).join(' ')))
       .map((item) => item.text);
-    return [...extra, ...found].filter((text) => this.matchesMarkedTones(text, readings));
+    return [...extra, ...found].filter((text) => this.matchesMarkedTones(text, readings, loose));
   }
 
-  private matchesMarkedTones(text: string, readings: string[]): boolean {
+  private matchesMarkedTones(text: string, readings: string[], loose = false): boolean {
     const chars = [...text];
     if (chars.length !== readings.length) return true;
     return readings.every((reading, index) => {
-      if (!hasTone(reading)) return true;
-      return (this.data.charsExact[reading] ?? []).includes(chars[index] ?? '');
+      const ch = chars[index] ?? '';
+      if (hasTone(reading)) {
+        return (this.data.charsExact[reading] ?? []).includes(ch);
+      }
+      // Unmarked / ˉ is 陰平. Strict mode must not accept ㄒㄧㄢˊ as ㄒㄧㄢˉ.
+      if (loose) return true;
+      const firstTone = this.data.charsExact[stripTone(reading)] ?? this.data.charsExact[reading] ?? [];
+      if (!firstTone.length) return true;
+      return firstTone.includes(ch);
     });
   }
 
@@ -216,77 +220,4 @@ export class Dictionary {
     return items;
   }
 
-  suggestCompletion(
-    prefix: string,
-    readings: string[],
-    loose: boolean[],
-  ): { text: string; reading: string; remainder: string } | null {
-    const prefixChars = [...prefix];
-    if (prefixChars.length === 0 || prefixChars.length !== readings.length) return null;
-    const first = prefixChars[0] ?? '';
-    const seen = new Set<string>();
-    let best: { text: string; reading: string; score: number } | null = null;
-
-    const consider = (text: string, reading: string): void => {
-      const chars = [...text];
-      if (chars.length <= prefixChars.length || !text.startsWith(prefix) || seen.has(text)) return;
-      if (!/^[\p{Script=Han}]+$/u.test(text)) return;
-      if (!this.settings.emoji && hasEmoji(text)) return;
-      if (!this.settings.rareChars && this.big5.size > 0 && isRareText(text, this.big5)) return;
-      const phraseReadings = splitPhraseReading(reading);
-      if (phraseReadings.length !== chars.length || !readingsFit(readings, phraseReadings, loose)) return;
-      seen.add(text);
-      const score = this.score(text, phraseReadings[0] ?? '');
-      if (
-        !best ||
-        score > best.score ||
-        (score === best.score && chars.length > [...best.text].length) ||
-        (score === best.score && chars.length === [...best.text].length && text.localeCompare(best.text, 'zh-Hant') < 0)
-      ) {
-        best = { text, reading: phraseReadings.join(' '), score };
-      }
-    };
-
-    for (const item of this.prefixIndex.get(first) ?? []) consider(item.text, item.reading);
-    for (const item of this.custom) consider(item.text, item.reading);
-    const picked = best as { text: string; reading: string; score: number } | null;
-    if (!picked) return null;
-    return {
-      text: picked.text,
-      reading: picked.reading,
-      remainder: [...picked.text].slice(prefixChars.length).join(''),
-    };
-  }
-
-  private buildPrefixIndex(): void {
-    this.prefixIndex.clear();
-    for (const [reading, texts] of Object.entries(this.data.phrasesExact ?? {})) {
-      for (const raw of texts) {
-        const text = raw.startsWith('MACRO@') ? expandMacro(raw) : raw;
-        const first = [...text][0] ?? '';
-        if (!first) continue;
-        const list = this.prefixIndex.get(first) ?? [];
-        list.push({ text, reading });
-        this.prefixIndex.set(first, list);
-      }
-    }
-  }
-}
-
-function splitPhraseReading(reading: string): string[] {
-  return reading.split(/[-\s]+/).filter(Boolean);
-}
-
-function readingsFit(slotReadings: string[], phraseReadings: string[], loose: boolean[]): boolean {
-  for (let i = 0; i < slotReadings.length; i += 1) {
-    const slot = slotReadings[i] ?? '';
-    const phrase = phraseReadings[i] ?? '';
-    if (!slot || !phrase) continue;
-    if (loose[i] || !hasTone(slot)) {
-      if (stripTone(slot) !== stripTone(phrase)) return false;
-    } else if (slot !== phrase) {
-      return false;
-    }
-  }
-  return true;
 }

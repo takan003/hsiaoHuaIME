@@ -2,7 +2,7 @@
 
 #include <windows.h>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 bool DecodeOne(const std::string& text, size_t& index, unsigned& codepoint, std::string& raw) {
@@ -136,4 +136,4 @@ std::string WideToUtf8(const std::wstring& text) {
   return utf8;
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

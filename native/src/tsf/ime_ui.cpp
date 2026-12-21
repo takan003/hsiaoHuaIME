@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 class FsRedirectionOff {
@@ -71,7 +71,7 @@ void AddUiBesideDll(std::vector<std::wstring>& roots, const std::wstring& dllPat
 
 void AddRegisteredDll(std::vector<std::wstring>& dlls, DWORD view) {
   wchar_t clsid[64] = {};
-  if (StringFromGUID2(CLSID_WanYungTextService, clsid, 64) <= 0) return;
+  if (StringFromGUID2(CLSID_HsiaoHuaTextService, clsid, 64) <= 0) return;
   const std::wstring key = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + clsid + L"\\InprocServer32";
   wchar_t value[32768] = {};
   DWORD bytes = sizeof(value);
@@ -158,7 +158,7 @@ void HandleInputModeMenuCommand(UINT id) {
 
 void ShowInputModeMenu(POINT pt) {
   if (pt.x == 0 && pt.y == 0) GetCursorPos(&pt);
-  HWND host = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"STATIC", L"WanYungMenuHost", WS_POPUP, pt.x, pt.y, 1, 1,
+  HWND host = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"STATIC", L"HsiaoHuaMenuHost", WS_POPUP, pt.x, pt.y, 1, 1,
                               nullptr, nullptr, ModuleInstance(), nullptr);
   if (!host) return;
   HMENU menu = CreatePopupMenu();
@@ -178,4 +178,4 @@ void ShowInputModeMenu(POINT pt) {
   if (command) HandleInputModeMenuCommand(command);
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

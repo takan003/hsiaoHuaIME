@@ -36,12 +36,12 @@ std::wstring GuidText(REFGUID guid) {
 
 std::wstring ModulePath() {
   wchar_t path[MAX_PATH] = {};
-  GetModuleFileNameW(wanyung::ModuleInstance(), path, MAX_PATH);
+  GetModuleFileNameW(HsiaoHua::ModuleInstance(), path, MAX_PATH);
   return path;
 }
 
 bool RegisterComServer() {
-  const std::wstring clsid = L"CLSID\\" + GuidText(CLSID_WanYungTextService);
+  const std::wstring clsid = L"CLSID\\" + GuidText(CLSID_HsiaoHuaTextService);
   HKEY key = nullptr;
   if (RegCreateKeyExW(HKEY_CLASSES_ROOT, clsid.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &key, nullptr) !=
       ERROR_SUCCESS) {
@@ -65,7 +65,7 @@ bool RegisterComServer() {
 }
 
 void UnregisterComServer() {
-  const std::wstring clsid = L"CLSID\\" + GuidText(CLSID_WanYungTextService);
+  const std::wstring clsid = L"CLSID\\" + GuidText(CLSID_HsiaoHuaTextService);
   const std::wstring inproc = clsid + L"\\InprocServer32";
   RegDeleteKeyW(HKEY_CLASSES_ROOT, inproc.c_str());
   RegDeleteKeyW(HKEY_CLASSES_ROOT, clsid.c_str());
@@ -77,7 +77,7 @@ bool RegisterProfile() {
                                 IID_ITfInputProcessorProfileMgr, reinterpret_cast<void**>(&profiles));
   if (FAILED(hr) || !profiles) return false;
   const std::wstring module = ModulePath();
-  hr = profiles->RegisterProfile(CLSID_WanYungTextService, kLangId, GUID_WanYungProfile, kDescription,
+  hr = profiles->RegisterProfile(CLSID_HsiaoHuaTextService, kLangId, GUID_HsiaoHuaProfile, kDescription,
                                  static_cast<ULONG>(wcslen(kDescription)), module.c_str(),
                                  static_cast<ULONG>(module.size()), 0, nullptr, 0, TRUE, 0);
   profiles->Release();
@@ -91,7 +91,7 @@ void UnregisterProfile() {
       !profiles) {
     return;
   }
-  profiles->UnregisterProfile(CLSID_WanYungTextService, kLangId, GUID_WanYungProfile, 0);
+  profiles->UnregisterProfile(CLSID_HsiaoHuaTextService, kLangId, GUID_HsiaoHuaProfile, 0);
   profiles->Release();
 }
 
@@ -112,7 +112,7 @@ bool RegisterCategories() {
                         GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT};
   bool ok = true;
   for (const GUID& guid : guids) {
-    if (FAILED(categories->RegisterCategory(CLSID_WanYungTextService, guid, CLSID_WanYungTextService))) ok = false;
+    if (FAILED(categories->RegisterCategory(CLSID_HsiaoHuaTextService, guid, CLSID_HsiaoHuaTextService))) ok = false;
   }
   categories->Release();
   return ok;
@@ -125,20 +125,20 @@ void UnregisterCategories() {
       !categories) {
     return;
   }
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_TIP_KEYBOARD, CLSID_WanYungTextService);
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
-                                 CLSID_WanYungTextService);
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_TIPCAP_SECUREMODE, CLSID_WanYungTextService);
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_TIPCAP_UIELEMENTENABLED,
-                                 CLSID_WanYungTextService);
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_TIPCAP_INPUTMODECOMPARTMENT,
-                                 CLSID_WanYungTextService);
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_TIPCAP_COMLESS, CLSID_WanYungTextService);
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_TIPCAP_WOW16, CLSID_WanYungTextService);
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
-                                 CLSID_WanYungTextService);
-  categories->UnregisterCategory(CLSID_WanYungTextService, GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
-                                 CLSID_WanYungTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_TIP_KEYBOARD, CLSID_HsiaoHuaTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_DISPLAYATTRIBUTEPROVIDER,
+                                 CLSID_HsiaoHuaTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_TIPCAP_SECUREMODE, CLSID_HsiaoHuaTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_TIPCAP_UIELEMENTENABLED,
+                                 CLSID_HsiaoHuaTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_TIPCAP_INPUTMODECOMPARTMENT,
+                                 CLSID_HsiaoHuaTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_TIPCAP_COMLESS, CLSID_HsiaoHuaTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_TIPCAP_WOW16, CLSID_HsiaoHuaTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_TIPCAP_IMMERSIVESUPPORT,
+                                 CLSID_HsiaoHuaTextService);
+  categories->UnregisterCategory(CLSID_HsiaoHuaTextService, GUID_TFCAT_TIPCAP_SYSTRAYSUPPORT,
+                                 CLSID_HsiaoHuaTextService);
   categories->Release();
 }
 
@@ -150,7 +150,7 @@ bool EnableProfile(bool enable) {
   bool ok = false;
   if (install) {
     const std::wstring profile =
-        L"0x0404:" + GuidText(CLSID_WanYungTextService) + GuidText(GUID_WanYungProfile);
+        L"0x0404:" + GuidText(CLSID_HsiaoHuaTextService) + GuidText(GUID_HsiaoHuaProfile);
     ok = install(profile.c_str(), enable ? 0 : kIlotUninstall) == TRUE;
   }
   FreeLibrary(input);
@@ -159,7 +159,7 @@ bool EnableProfile(bool enable) {
   if (SUCCEEDED(CoCreateInstance(CLSID_TF_InputProcessorProfiles, nullptr, CLSCTX_INPROC_SERVER,
                                  IID_ITfInputProcessorProfiles, reinterpret_cast<void**>(&profiles))) &&
       profiles) {
-    profiles->EnableLanguageProfile(CLSID_WanYungTextService, kLangId, GUID_WanYungProfile, enable ? TRUE : FALSE);
+    profiles->EnableLanguageProfile(CLSID_HsiaoHuaTextService, kLangId, GUID_HsiaoHuaProfile, enable ? TRUE : FALSE);
     profiles->Release();
   }
   return ok;

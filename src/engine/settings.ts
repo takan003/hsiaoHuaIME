@@ -25,7 +25,6 @@ export interface ImeSettings {
   associationHabit: boolean;
   customHabit: boolean;
   phraseCandidates: boolean;
-  suggestionEnabled: boolean;
   inputFont: string;
   mcbWeight: number;
   mineWeight: number;
@@ -76,7 +75,6 @@ export const DEFAULT_SETTINGS: ImeSettings = {
   associationHabit: false,
   customHabit: false,
   phraseCandidates: true,
-  suggestionEnabled: true,
   inputFont: 'Microsoft JhengHei UI',
   mcbWeight: 40,
   mineWeight: 60,

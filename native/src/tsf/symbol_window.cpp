@@ -6,7 +6,7 @@
 
 #include <algorithm>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 constexpr wchar_t kClassName[] = L"HsiaoHuaSymbolWindow";
@@ -521,4 +521,4 @@ LRESULT CALLBACK SymbolWindow::WndProc(HWND hwnd, UINT message, WPARAM wParam, L
   }
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

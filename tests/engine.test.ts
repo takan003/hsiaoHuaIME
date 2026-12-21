@@ -532,6 +532,40 @@ test('frequency weights can prefer a personal phrase', () => {
   assert.equal(after[0], '策士');
 });
 
+test('forward-then-backward keeps 目的 when 一樣 follows', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(composer, ['a', 'j', '4', '2', 'u', '4']);
+  assert.equal(composer.getState().converted, '目的');
+  type(composer, ['u', ' ', 'u', ';', '4']);
+  assert.equal(composer.getState().converted, '目的一樣');
+});
+
+test('forward-then-backward keeps 何必問 when punctuation is inserted', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(composer, ['c', 'k', '6', '1', 'u', '4', 'j', 'p', '4']);
+  assert.equal(composer.getState().converted, '何必問');
+  composer.handleKey({ key: ',', ctrl: true });
+  assert.equal(composer.getState().composition, '何必問，');
+});
+
+test('formed 優先 is not stolen by 閒遊 under backward association', () => {
+  for (const association of ['backward', 'backward-then-forward'] as const) {
+    const composer = new Composer(dict);
+    composer.configure({ ...DEFAULT_SETTINGS, association }, emptyHabits(), []);
+    // ㄧㄡˉ ㄒㄧㄢˉ（空白＝陰平）再加 ㄧㄡˊ；不可被「閒遊」改成「優閒遊」
+    type(composer, ['u', '.', ' ', 'v', 'u', '0', ' ', 'u', '.', '6']);
+    assert.equal(composer.getState().converted.slice(0, 2), '優先', association);
+  }
+});
+
+test('marked first tone does not match second-tone phrase 閒遊', () => {
+  assert.equal(dict.candidatesFor(['ㄒㄧㄢ', 'ㄧㄡˊ'], false).some((item) => item.text === '閒遊'), false);
+  assert.equal(dict.candidatesFor(['ㄧㄡ', 'ㄒㄧㄢ'], false).some((item) => item.text === '優先'), true);
+  assert.equal(dict.candidatesFor(['ㄧㄡ', 'ㄒㄧㄢ'], false).some((item) => item.text === '優閒'), false);
+});
+
 test('manual selection stays fixed when later context reconverts', () => {
   const composer = new Composer(dict);
   composer.configure({ ...DEFAULT_SETTINGS, association: 'backward-then-forward' }, emptyHabits(), []);
@@ -606,77 +640,5 @@ test('custom phrases appear in candidates', () => {
   composer.handleKey({ key: 'ArrowLeft' });
   composer.handleKey({ key: 'ArrowDown' });
   assert.equal(composer.getState().candidates.some((item) => item.text === '小花詞'), true);
-});
-
-test('weighted phrase remainder appears as a suggestion and ctrl accepts it', () => {
-  const personal = loadDictionaryFromDisk();
-  personal.setPersonalFreq({ 張家誠: 5000 });
-  const composer = new Composer(personal);
-  composer.configure(
-    { ...DEFAULT_SETTINGS, mcbWeight: 40, mineWeight: 60, customHabit: true },
-    { chars: {}, phrases: { 張家誠: 3 }, custom: { 張家誠: 3 } },
-    [{ text: '張家誠', reading: 'ㄓㄤ ㄐㄧㄚ ㄔㄥˊ' }],
-  );
-  type(composer, ['5', ';']);
-  composer.handleKey({ key: ' ' });
-  const suggested = composer.getState();
-  assert.equal(suggested.converted, '張');
-  assert.equal(suggested.suggestion, '家誠');
-  assert.equal(suggested.suggestionText, '張家誠');
-  const committedOnly = new Composer(personal);
-  committedOnly.configure(
-    { ...DEFAULT_SETTINGS, mcbWeight: 40, mineWeight: 60, customHabit: true },
-    { chars: {}, phrases: { 張家誠: 3 }, custom: { 張家誠: 3 } },
-    [{ text: '張家誠', reading: 'ㄓㄤ ㄐㄧㄚ ㄔㄥˊ' }],
-  );
-  type(committedOnly, ['5', ';']);
-  committedOnly.handleKey({ key: ' ' });
-  assert.equal(committedOnly.handleKey({ key: 'Enter' }).commit, '張');
-
-  composer.handleKey({ key: 'Control', ctrl: true });
-  const accepted = composer.handleKeyUp({ key: 'Control' });
-  assert.equal(accepted.composition, '張家誠');
-  assert.equal(composer.handleKey({ key: 'Enter' }).commit, '張家誠');
-});
-
-test('suggestion continues after earlier words and punctuation', () => {
-  const composer = new Composer(dict);
-  type(composer, ['2', '8', '4', 'g', 'j', '9', '4']);
-  assert.equal(composer.getState().converted, '大率');
-  assert.equal(composer.getState().suggestion, '領');
-
-  const chooseShuai = new Composer(dict);
-  type(chooseShuai, ['2', '8', '4', 'g', 'j', '9', '4']);
-  chooseShuai.handleKey({ key: 'ArrowDown' });
-  const opened = chooseShuai.getState();
-  const index = opened.candidates.findIndex((item) => item.text === '帥');
-  assert.equal(index >= 0, true);
-  chooseShuai.handleKey({ key: String((index % 9) + 1) });
-  assert.equal(chooseShuai.getState().composition, '大帥');
-  assert.equal(chooseShuai.getState().suggestion, '哥');
-  chooseShuai.handleKey({ key: 'Control', ctrl: true });
-  assert.equal(chooseShuai.handleKeyUp({ key: 'Control' }).composition, '大帥哥');
-
-  const afterComma = new Composer(dict);
-  type(afterComma, ['5', ';', ' ']);
-  afterComma.handleKey({ key: ',', ctrl: true });
-  type(afterComma, ['g', 'j', '9', '4']);
-  assert.equal(afterComma.getState().composition, '張，率');
-  assert.equal(afterComma.getState().suggestion, '領');
-});
-
-test('suggestion can be turned off', () => {
-  const personal = loadDictionaryFromDisk();
-  personal.setPersonalFreq({ 張家誠: 5000 });
-  const composer = new Composer(personal);
-  composer.configure(
-    { ...DEFAULT_SETTINGS, suggestionEnabled: false },
-    { chars: {}, phrases: {}, custom: {} },
-    [{ text: '張家誠', reading: 'ㄓㄤ ㄐㄧㄚ ㄔㄥˊ' }],
-  );
-  type(composer, ['5', ';']);
-  composer.handleKey({ key: ' ' });
-  assert.equal(composer.getState().converted, '張');
-  assert.equal(composer.getState().suggestion, '');
 });
 

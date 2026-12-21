@@ -196,7 +196,7 @@ function renderSymbolHotkeys() {
 }
 
 function saveHotkeys() {
-  window.wanyung.saveSettings(currentSettings());
+  window.hsiaoHua.saveSettings(currentSettings());
 }
 
 function updateStamp(value) {
@@ -253,9 +253,9 @@ function showTab(name) {
 }
 
 function fitWindow() {
-  if (!window.wanyung?.fit) return;
+  if (!window.hsiaoHua?.fit) return;
   const root = document.querySelector('.window');
-  window.wanyung.fit({
+  window.hsiaoHua.fit({
     width: Math.ceil(root.getBoundingClientRect().width),
     height: Math.ceil(root.getBoundingClientRect().height),
   });
@@ -271,7 +271,6 @@ function currentSettings() {
     associationHabit: document.querySelector('#associationHabit').checked,
     customHabit: document.querySelector('#customHabit').checked,
     phraseCandidates: document.querySelector('#phraseCandidates').checked,
-    suggestionEnabled: document.querySelector('#suggestionEnabled').checked,
     inputFont: document.querySelector('#inputFont').value || 'Microsoft JhengHei UI',
     mcbWeight: clampWeight(document.querySelector('#mcbWeight').value, 40),
     mineWeight: clampWeight(document.querySelector('#mineWeight').value, 60),
@@ -289,7 +288,7 @@ function clampWeight(value, fallback) {
 
 async function fillFontChoices() {
   const select = document.querySelector('#inputFont');
-  const fonts = window.wanyung?.listFonts ? await window.wanyung.listFonts() : ['Microsoft JhengHei UI'];
+  const fonts = window.hsiaoHua?.listFonts ? await window.hsiaoHua.listFonts() : ['Microsoft JhengHei UI'];
   const names = [...new Set((fonts || []).filter((name) => typeof name === 'string' && name.trim()))];
   if (!names.includes('Microsoft JhengHei UI')) names.unshift('Microsoft JhengHei UI');
   select.replaceChildren();
@@ -311,7 +310,6 @@ function fillSettings(data) {
   document.querySelector('#associationHabit').checked = Boolean(data.associationHabit);
   document.querySelector('#customHabit').checked = Boolean(data.customHabit);
   document.querySelector('#phraseCandidates').checked = data.phraseCandidates !== false;
-  document.querySelector('#suggestionEnabled').checked = data.suggestionEnabled !== false;
   const fontSelect = document.querySelector('#inputFont');
   const fontName = data.inputFont || 'Microsoft JhengHei UI';
   if (![...fontSelect.options].some((option) => option.value === fontName)) {
@@ -393,7 +391,7 @@ function renderPhrases() {
     remove.textContent = '刪除';
     remove.addEventListener('click', async () => {
       phrases.splice(index, 1);
-      await window.wanyung.savePhrases(phrases);
+      await window.hsiaoHua.savePhrases(phrases);
       renderPhrases();
       fitWindow();
     });
@@ -433,13 +431,13 @@ function renderLatestVersion(result) {
     if (!button) return;
     button.dataset.url = url;
     button.onclick = () => {
-      if (url) window.wanyung?.open(url);
+      if (url) window.hsiaoHua?.open(url);
     };
   });
 }
 
 async function checkLatestVersion() {
-  if (!window.wanyung?.checkLatest) {
+  if (!window.hsiaoHua?.checkLatest) {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
@@ -457,7 +455,7 @@ async function checkLatestVersion() {
     row.hidden = true;
   });
   try {
-    renderLatestVersion(await window.wanyung.checkLatest());
+    renderLatestVersion(await window.hsiaoHua.checkLatest());
   } catch {
     renderLatestVersion({ ok: false, current: document.querySelector('.installed-version')?.textContent });
   }
@@ -476,12 +474,12 @@ async function show(page) {
   renderUpdates();
   checkLatestVersion();
   if (settingsPage) {
-    if (window.wanyung?.loadSettings) {
+    if (window.hsiaoHua?.loadSettings) {
       await fillFontChoices();
-      fillSettings(await window.wanyung.loadSettings());
-      phrases = await window.wanyung.loadPhrases();
+      fillSettings(await window.hsiaoHua.loadSettings());
+      phrases = await window.hsiaoHua.loadPhrases();
       renderPhrases();
-      renderFreqStatus(await window.wanyung.freqStatus());
+      renderFreqStatus(await window.hsiaoHua.freqStatus());
     }
     showTab(document.querySelector('.tab.active')?.dataset.tab || 'about');
     return;
@@ -495,37 +493,37 @@ async function show(page) {
 const initial = new URLSearchParams(location.search).get('page');
 show(initial === 'settings' ? 'settings' : 'about');
 
-document.querySelector('#close').addEventListener('click', () => window.wanyung?.close());
+document.querySelector('#close').addEventListener('click', () => window.hsiaoHua?.close());
 document.querySelectorAll('.tab').forEach((tab) => {
   tab.addEventListener('click', () => showTab(tab.dataset.tab));
 });
 document.querySelectorAll('[data-url]').forEach((button) => {
-  button.addEventListener('click', () => window.wanyung?.open(button.dataset.url));
+  button.addEventListener('click', () => window.hsiaoHua?.open(button.dataset.url));
 });
 document.querySelectorAll('#settings select, #settings input[type="checkbox"], #settings input[type="number"], #settings input[type="radio"]').forEach((control) => {
   control.addEventListener('change', () => {
     if (control.id === 'inputFont') control.style.fontFamily = `"${control.value}"`;
-    window.wanyung.saveSettings(currentSettings());
+    window.hsiaoHua.saveSettings(currentSettings());
   });
 });
 document.querySelector('#freqExport').addEventListener('click', async () => {
-  const result = await window.wanyung.exportFreq();
+  const result = await window.hsiaoHua.exportFreq();
   if (result?.ok) renderFreqStatus(result);
   if (result?.error) document.querySelector('#freqStatus').textContent = result.error;
   fitWindow();
 });
 document.querySelector('#phraseExport').addEventListener('click', async () => {
-  const result = await window.wanyung.exportPhrases();
+  const result = await window.hsiaoHua.exportPhrases();
   const status = document.querySelector('#phraseStatus');
   if (result?.ok) status.textContent = `已匯出 ${result.count} 個詞語`;
   if (result?.error) status.textContent = result.error;
   fitWindow();
 });
 document.querySelector('#phraseImport').addEventListener('click', async () => {
-  const result = await window.wanyung.importPhrases();
+  const result = await window.hsiaoHua.importPhrases();
   const status = document.querySelector('#phraseStatus');
   if (result?.ok) {
-    phrases = await window.wanyung.loadPhrases();
+    phrases = await window.hsiaoHua.loadPhrases();
     editing = -1;
     readingTouched = false;
     phraseSave.textContent = '新增';
@@ -556,14 +554,14 @@ document.querySelector('#symbolHotkeyReset').addEventListener('click', () => {
   fitWindow();
 });
 document.querySelector('#symbolHotkeyExport').addEventListener('click', async () => {
-  const result = await window.wanyung.exportSymbolHotkeys(currentSettings().symbolHotkeys);
+  const result = await window.hsiaoHua.exportSymbolHotkeys(currentSettings().symbolHotkeys);
   const status = document.querySelector('#symbolTransferStatus');
   if (result?.ok) status.textContent = `已匯出 ${result.count} 組熱鍵與符號`;
   if (result?.error) status.textContent = result.error;
   fitWindow();
 });
 document.querySelector('#symbolHotkeyImport').addEventListener('click', async () => {
-  const result = await window.wanyung.importSymbolHotkeys();
+  const result = await window.hsiaoHua.importSymbolHotkeys();
   const status = document.querySelector('#symbolTransferStatus');
   if (result?.ok) {
     const previous = symbolHotkeys;
@@ -653,7 +651,7 @@ window.addEventListener('keyup', (event) => {
   fitWindow();
 });
 document.querySelector('#freqImport').addEventListener('click', async () => {
-  const result = await window.wanyung.importFreq();
+  const result = await window.hsiaoHua.importFreq();
   if (result?.ok) renderFreqStatus(result);
   if (result?.error) document.querySelector('#freqStatus').textContent = result.error;
   fitWindow();
@@ -663,7 +661,7 @@ async function fillGuessedReading() {
   const readingInput = document.querySelector('#phraseReading');
   if (readingTouched && readingInput.value.trim()) return;
   const serial = ++guessSerial;
-  const guessed = await window.wanyung.guessReading(textInput.value);
+  const guessed = await window.hsiaoHua.guessReading(textInput.value);
   if (serial !== guessSerial) return;
   if (readingTouched && readingInput.value.trim()) return;
   readingInput.value = guessed || '';
@@ -682,7 +680,7 @@ document.querySelector('#phraseReading').addEventListener('input', () => {
 phraseSave.addEventListener('click', async () => {
   const text = document.querySelector('#phraseText').value.trim();
   let reading = normalizeReading(document.querySelector('#phraseReading').value);
-  if (!reading) reading = normalizeReading(await window.wanyung.guessReading(text));
+  if (!reading) reading = normalizeReading(await window.hsiaoHua.guessReading(text));
   if (!text || !reading) return;
   if (editing >= 0) phrases[editing] = { text, reading };
   else phrases.push({ text, reading });
@@ -691,11 +689,11 @@ phraseSave.addEventListener('click', async () => {
   phraseSave.textContent = '新增';
   document.querySelector('#phraseText').value = '';
   document.querySelector('#phraseReading').value = '';
-  await window.wanyung.savePhrases(phrases);
+  await window.hsiaoHua.savePhrases(phrases);
   renderPhrases();
   fitWindow();
 });
-window.wanyung?.onPage(show);
+window.hsiaoHua?.onPage(show);
 document.querySelectorAll('.logo').forEach((image) => {
   if (image.complete) return;
   image.addEventListener('load', fitWindow);

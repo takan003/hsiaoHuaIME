@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 class TextService;
 
@@ -44,4 +44,4 @@ class LangBarButton : public ITfLangBarItemButton, public ITfSource {
   DWORD lastRightClickTick_ = 0;
 };
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

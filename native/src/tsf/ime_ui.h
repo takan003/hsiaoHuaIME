@@ -2,7 +2,7 @@
 
 #include <windows.h>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 constexpr UINT kMenuSettings = 1;
 constexpr UINT kMenuAbout = 2;
@@ -12,4 +12,4 @@ void HandleInputModeMenuCommand(UINT id);
 void ShowSettingsWindow();
 void ShowAboutWindow();
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

@@ -2,8 +2,7 @@
 
 #include <windows.h>
 
-extern const CLSID CLSID_WanYungTextService;
-extern const GUID GUID_WanYungProfile;
-extern const GUID GUID_WanYungDisplayAttribute;
-extern const GUID GUID_WanYungSelectedAttribute;
-extern const GUID GUID_WanYungGhostAttribute;
+extern const CLSID CLSID_HsiaoHuaTextService;
+extern const GUID GUID_HsiaoHuaProfile;
+extern const GUID GUID_HsiaoHuaDisplayAttribute;
+extern const GUID GUID_HsiaoHuaSelectedAttribute;

@@ -3,7 +3,7 @@
 
 #include <windows.h>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 HINSTANCE g_instance = nullptr;
 LONG g_locks = 0;
@@ -48,23 +48,23 @@ class ClassFactory : public IClassFactory {
   LONG refCount_ = 1;
 };
 
-}  // namespace wanyung
+}  // namespace HsiaoHua
 
 BOOL APIENTRY DllMain(HINSTANCE instance, DWORD reason, LPVOID) {
   if (reason == DLL_PROCESS_ATTACH) {
-    wanyung::SetModuleInstance(instance);
+    HsiaoHua::SetModuleInstance(instance);
     DisableThreadLibraryCalls(instance);
   }
   return TRUE;
 }
 
 STDAPI DllCanUnloadNow() {
-  return (wanyung::g_objects == 0 && wanyung::g_locks == 0) ? S_OK : S_FALSE;
+  return (HsiaoHua::g_objects == 0 && HsiaoHua::g_locks == 0) ? S_OK : S_FALSE;
 }
 
 STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void** ppv) {
-  if (clsid != CLSID_WanYungTextService) return CLASS_E_CLASSNOTAVAILABLE;
-  auto* factory = new wanyung::ClassFactory();
+  if (clsid != CLSID_HsiaoHuaTextService) return CLASS_E_CLASSNOTAVAILABLE;
+  auto* factory = new HsiaoHua::ClassFactory();
   const HRESULT hr = factory->QueryInterface(riid, ppv);
   factory->Release();
   return hr;

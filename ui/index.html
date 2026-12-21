@@ -127,7 +127,7 @@
             </div>
             <div class="card">
               <p class="label">字型</p>
-              <p class="note">輸入期間的待用字與候選字會使用這個字型。</p>
+              <p class="note">輸入期間的候選字會使用這個字型。</p>
               <select id="inputFont"></select>
             </div>
           </div>
@@ -172,7 +172,6 @@
                 <li><span>Enter</span><span>確認目前候選字</span></li>
                 <li><span>Esc</span><span>關閉候選字</span></li>
                 <li><span>Backspace</span><span>刪除前一個字</span></li>
-                <li><span>Ctrl</span><span>套用後面的半透明待用字</span></li>
               </ul>
               <div class="freq-actions">
                 <button id="hotkeyReset" type="button">恢復預設熱鍵</button>
@@ -186,11 +185,6 @@
               <p class="label">選用字</p>
               <label class="check"><input id="emoji" type="checkbox" /> 啟用 emoji</label>
               <label class="check"><input id="rareChars" type="checkbox" /> 啟用生難字</label>
-            </div>
-            <div class="card">
-              <p class="label">待用字</p>
-              <label class="check"><input id="suggestionEnabled" type="checkbox" /> 啟用待用字</label>
-              <p class="note">打出字後，後面以半透明字顯示加權後最常用的詞，輕按 Ctrl 可直接套用。</p>
             </div>
             <div class="card">
               <p class="label">候選字習慣</p>

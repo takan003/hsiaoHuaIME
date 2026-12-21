@@ -2,7 +2,7 @@
 
 #include <unordered_map>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 std::string LowerAscii(const std::string& key) {
@@ -116,4 +116,4 @@ const std::vector<std::string>& PunctuationPage() {
   return page;
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

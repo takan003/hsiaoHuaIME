@@ -58,10 +58,6 @@ export class Composer {
   private ctrlArmed = false;
   private ctrlHeld = false;
   private fullWidth = false;
-  private suggestionText = '';
-  private suggestionReading = '';
-  private suggestionRemainder = '';
-  private suggestionStart = 0;
 
   constructor(dict: Dictionary) {
     this.dict = dict;
@@ -72,7 +68,6 @@ export class Composer {
     this.settings = {
       ...DEFAULT_SETTINGS,
       ...settings,
-      suggestionEnabled: settings.suggestionEnabled !== false,
       inputFont: settings.inputFont || DEFAULT_SETTINGS.inputFont,
       hotkeys: normalizeHotkeys(settings.hotkeys),
       symbolHotkeys: normalizeSymbolHotkeys(settings.symbolHotkeys, settings.hotkeys as unknown as Record<string, unknown>),
@@ -91,7 +86,6 @@ export class Composer {
     let targetOffset = 0;
     for (let i = 0; i < targetIndex; i += 1) targetOffset += [...(this.slots[i]?.text ?? '')].length;
     if (this.caret <= targetIndex) targetOffset += [...preedit].length;
-    this.refreshSuggestion();
     return {
       mode: this.mode,
       layout: this.layout,
@@ -114,8 +108,6 @@ export class Composer {
       candidatesOpen: this.candidatesOpen || this.punctuationOpen,
       commit: this.lastCommit,
       fullWidth: this.fullWidth,
-      suggestion: this.suggestionRemainder,
-      suggestionText: this.suggestionText,
     };
   }
 
@@ -128,10 +120,8 @@ export class Composer {
       if (tapped && normalizeHotkeys(this.settings.hotkeys).toggleMode === 'Shift') this.toggleMode();
     }
     if (event.key === 'Control') {
-      const tapped = this.ctrlArmed;
       this.ctrlArmed = false;
       this.ctrlHeld = false;
-      if (tapped) this.acceptSuggestion();
     }
     return this.getState();
   }
@@ -537,7 +527,13 @@ export class Composer {
     const n = this.slots.length;
     if (n === 0) return;
     const freezeEnd = this.slots.reduce((end, slot, index) => (slot.locked ? index : end), -1);
-    const frozen = (index: number) => index <= freezeEnd || Boolean(this.slots[index]?.locked);
+    // Already-formed phrases must not be broken by later syllables, even under
+    // backward association (e.g. 優先 + 遊 must stay 優先…, not 優閒遊).
+    const protectFormedPhrases = this.settings.association !== 'off';
+    const frozen = (index: number) =>
+      index <= freezeEnd ||
+      Boolean(this.slots[index]?.locked) ||
+      (protectFormedPhrases && Boolean(this.slots[index]?.fromPhrase));
 
     interface PathState {
       score: number;
@@ -591,13 +587,21 @@ export class Composer {
             .map((reading, offset) => this.dict.lookupChars(reading, span[offset]?.loose).find((text) => /^\p{Script=Han}$/u.test(text)) ?? reading)
             .join('');
           const texts = options.length ? options.map((item) => item.text) : [fallback];
+          // Only when extending after an already-protected phrase: keep the
+          // primary character for a lone trailing syllable (何必 + 問, not 文).
+          const afterProtectedPhrase = protectFormedPhrases && i > 0 && frozen(i - 1);
+          const primary =
+            afterProtectedPhrase && len === 1
+              ? this.dict.lookupChars(readings[0] ?? '', span[0]?.loose).find((text) => /^\p{Script=Han}$/u.test(text))
+              : undefined;
           for (const text of texts) {
             const lastChar = [...text].at(-1) ?? state.lastChar;
             remember(i + len, {
               score:
                 state.score +
                 this.contextScore(state.lastChar, text, i + len) +
-                0.18 * this.dict.score(text, readings[0] ?? ''),
+                0.18 * this.dict.score(text, readings[0] ?? '') +
+                (primary && text === primary ? 8 : 0),
               prevPos: i,
               prevChar: state.lastChar,
               text,
@@ -726,7 +730,8 @@ export class Composer {
     for (let i = 0; i + 1 < this.slots.length; i += 1) {
       const slot = this.slots[i]!;
       const next = this.slots[i + 1]!;
-      if (slot.locked || slot.literal) continue;
+      // Do not rewrite a character that already belongs to a phrase such as 目的.
+      if (slot.locked || slot.literal || slot.fromPhrase) continue;
       const reading = slot.builder.reading;
       if (reading !== 'ㄉㄧˋ' && !(slot.loose && stripTone(reading) === 'ㄉㄧ')) continue;
       if (!startsWithNumeral(next.text)) continue;
@@ -906,80 +911,5 @@ export class Composer {
     this.cursor = 0;
     this.caret = 0;
     this.closeCandidates();
-    this.suggestionText = '';
-    this.suggestionReading = '';
-    this.suggestionRemainder = '';
-    this.suggestionStart = 0;
   }
-
-  private refreshSuggestion(): void {
-    this.suggestionText = '';
-    this.suggestionReading = '';
-    this.suggestionRemainder = '';
-    this.suggestionStart = 0;
-    if (this.dict.currentSettings().suggestionEnabled === false) return;
-    if (this.mode !== 'zh' || this.candidatesOpen || this.punctuationOpen) return;
-    if (!this.current.empty || this.slots.length === 0 || this.caret !== this.slots.length) return;
-
-    // Suggestions follow the words just typed. A comma or an earlier phrase must
-    // not hide the completion for the tail, such as 帥 -> 哥.
-    let start = this.slots.length;
-    while (start > 0) {
-      const slot = this.slots[start - 1];
-      if (!slot || slot.literal || [...slot.text].length !== 1 || !/^\p{Script=Han}$/u.test(slot.text)) break;
-      start -= 1;
-    }
-    for (let index = start; index < this.slots.length; index += 1) {
-      const tail = this.slots.slice(index);
-      const hit = this.dict.suggestCompletion(
-        tail.map((slot) => slot.text).join(''),
-        tail.map((slot) => slot.builder.reading),
-        tail.map((slot) => slot.loose),
-      );
-      if (!hit?.remainder) continue;
-      this.suggestionStart = index;
-      this.suggestionText = hit.text;
-      this.suggestionReading = hit.reading;
-      this.suggestionRemainder = hit.remainder;
-      return;
-    }
-  }
-
-  private acceptSuggestion(): void {
-    this.refreshSuggestion();
-    if (!this.suggestionText || !this.suggestionRemainder) return;
-    const chars = [...this.suggestionText];
-    const readings = this.suggestionReading.split(' ').filter(Boolean);
-    const matched = this.slots.length - this.suggestionStart;
-    if (chars.length !== readings.length || matched <= 0 || chars.length <= matched) return;
-    if (!this.current.empty) this.finalizeCurrent(true);
-    for (let i = 0; i < matched; i += 1) {
-      const slot = this.slots[this.suggestionStart + i];
-      if (!slot) return;
-      slot.text = chars[i] ?? slot.text;
-      slot.locked = true;
-      slot.fromPhrase = true;
-    }
-    for (let i = matched; i < chars.length; i += 1) {
-      this.slots.push({
-        builder: builderFromReading(readings[i] ?? ''),
-        text: chars[i] ?? '',
-        locked: true,
-        loose: false,
-        literal: false,
-        fromPhrase: true,
-      });
-    }
-    this.caret = this.slots.length;
-    this.cursor = this.targetIndex();
-    this.dict.learn(this.suggestionText);
-    this.dict.remember(this.suggestionReading, this.suggestionText);
-    this.closeCandidates();
-  }
-}
-
-function builderFromReading(reading: string): SyllableBuilder {
-  const builder = new SyllableBuilder();
-  for (const symbol of reading) builder.accept(symbol);
-  return builder;
 }

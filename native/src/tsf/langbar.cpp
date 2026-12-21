@@ -8,7 +8,7 @@
 
 #include "../../resources/resource.h"
 
-namespace wanyung {
+namespace HsiaoHua {
 
 LangBarButton::LangBarButton(TextService* owner) : owner_(owner) {}
 
@@ -40,7 +40,7 @@ STDMETHODIMP_(ULONG) LangBarButton::Release() {
 
 STDMETHODIMP LangBarButton::GetInfo(TF_LANGBARITEMINFO* info) {
   if (!info) return E_INVALIDARG;
-  info->clsidService = CLSID_WanYungTextService;
+  info->clsidService = CLSID_HsiaoHuaTextService;
   info->guidItem = GUID_LBI_INPUTMODE;
   info->dwStyle = TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY | TF_LBI_STYLE_TEXTCOLORICON;
   info->ulSort = 0;
@@ -134,4 +134,4 @@ void LangBarButton::Refresh() {
   for (auto* sink : sinks_) sink->OnUpdate(TF_LBI_ICON | TF_LBI_TEXT | TF_LBI_TOOLTIP);
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

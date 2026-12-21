@@ -6,7 +6,7 @@
 #include <dwrite.h>
 #include <windows.h>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 class TextService;
 
@@ -46,4 +46,4 @@ class CandidateWindow {
   ID2D1SolidColorBrush* brush_ = nullptr;
 };
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

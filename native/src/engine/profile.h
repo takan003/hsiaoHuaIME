@@ -4,7 +4,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 struct ImeHotkeys {
   std::string toggleMode = "Shift";
@@ -31,7 +31,6 @@ struct ImeSettings {
   bool associationHabit = false;
   bool customHabit = false;
   bool phraseCandidates = true;
-  bool suggestionEnabled = true;
   std::string inputFont = "Microsoft JhengHei UI";
   int mcbWeight = 40;
   int mineWeight = 60;
@@ -60,4 +59,4 @@ bool LoadUserFreq(std::unordered_map<std::string, int>& added);
 bool SaveUserFreq(const std::unordered_map<std::string, int>& added);
 unsigned long long UserDataStamp();
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

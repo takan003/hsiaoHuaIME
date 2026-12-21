@@ -8,7 +8,7 @@
 #include <oleauto.h>
 #include <string>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 std::mutex g_dictMutex;
@@ -17,7 +17,6 @@ bool g_dictionaryTried = false;
 bool g_dictionaryOk = false;
 
 thread_local TextService* g_activeService = nullptr;
-COLORREF g_ghostHideColor = RGB(255, 255, 255);
 
 std::wstring DictPath() {
   wchar_t module[MAX_PATH] = {};
@@ -87,21 +86,21 @@ class DisplayAttributeInfo : public ITfDisplayAttributeInfo {
   }
   STDMETHODIMP GetGUID(GUID* guid) override {
     if (!guid) return E_INVALIDARG;
-    *guid = kind_ == 1 ? GUID_WanYungSelectedAttribute : kind_ == 2 ? GUID_WanYungGhostAttribute : GUID_WanYungDisplayAttribute;
+    *guid = kind_ == 1 ? GUID_HsiaoHuaSelectedAttribute : GUID_HsiaoHuaDisplayAttribute;
     return S_OK;
   }
   STDMETHODIMP GetDescription(BSTR* description) override {
     if (!description) return E_INVALIDARG;
-    *description = SysAllocString(kind_ == 1 ? L"小花輸入法選字" : kind_ == 2 ? L"小花輸入法待用字" : L"小花輸入法組字");
+    *description = SysAllocString(kind_ == 1 ? L"小花輸入法選字" : L"小花輸入法組字");
     return *description ? S_OK : E_OUTOFMEMORY;
   }
   STDMETHODIMP GetAttributeInfo(TF_DISPLAYATTRIBUTE* attr) override {
     if (!attr) return E_INVALIDARG;
-    attr->crText.type = kind_ == 2 ? TF_CT_COLORREF : TF_CT_NONE;
-    attr->crText.cr = kind_ == 2 ? g_ghostHideColor : 0;
+    attr->crText.type = TF_CT_NONE;
+    attr->crText.cr = 0;
     attr->crBk.type = kind_ == 1 ? TF_CT_COLORREF : TF_CT_NONE;
     attr->crBk.cr = kind_ == 1 ? RGB(255, 214, 102) : 0;
-    attr->lsStyle = kind_ == 2 ? TF_LS_NONE : TF_LS_SOLID;
+    attr->lsStyle = TF_LS_SOLID;
     attr->fBoldLine = kind_ == 1 ? TRUE : FALSE;
     attr->crLine.type = TF_CT_NONE;
     attr->bAttr = kind_ == 1 ? TF_ATTR_TARGET_CONVERTED : TF_ATTR_INPUT;
@@ -143,7 +142,7 @@ class DisplayAttributeEnumerator : public IEnumTfDisplayAttributeInfo {
   STDMETHODIMP Next(ULONG count, ITfDisplayAttributeInfo** info, ULONG* fetched) override {
     if (!info) return E_INVALIDARG;
     ULONG got = 0;
-    while (got < count && index_ < 3) {
+    while (got < count && index_ < 2) {
       info[got] = new DisplayAttributeInfo(static_cast<int>(index_));
       index_ += 1;
       got += 1;
@@ -157,7 +156,7 @@ class DisplayAttributeEnumerator : public IEnumTfDisplayAttributeInfo {
   }
   STDMETHODIMP Skip(ULONG count) override {
     index_ += count;
-    return index_ <= 3 ? S_OK : S_FALSE;
+    return index_ <= 2 ? S_OK : S_FALSE;
   }
 
  private:
@@ -323,7 +322,6 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr* threadMgr, TfClientId clientId)
   clientId_ = clientId;
   composer_ = new Composer(dict);
   candidates_ = new CandidateWindow(this);
-  ghost_ = new GhostWindow();
   symbols_ = new SymbolWindow(this);
   if (!InitThreadSink() || !InitKeySink()) {
     Deactivate();
@@ -335,9 +333,8 @@ STDMETHODIMP TextService::Activate(ITfThreadMgr* threadMgr, TfClientId clientId)
   if (SUCCEEDED(CoCreateInstance(CLSID_TF_CategoryMgr, nullptr, CLSCTX_INPROC_SERVER, IID_ITfCategoryMgr,
                                  reinterpret_cast<void**>(&categories))) &&
       categories) {
-    categories->RegisterGUID(GUID_WanYungDisplayAttribute, &displayAtom_);
-    categories->RegisterGUID(GUID_WanYungSelectedAttribute, &selectedAtom_);
-    categories->RegisterGUID(GUID_WanYungGhostAttribute, &ghostAtom_);
+    categories->RegisterGUID(GUID_HsiaoHuaDisplayAttribute, &displayAtom_);
+    categories->RegisterGUID(GUID_HsiaoHuaSelectedAttribute, &selectedAtom_);
     categories->Release();
   }
   g_activeService = this;
@@ -370,11 +367,7 @@ STDMETHODIMP TextService::Deactivate() {
     delete candidates_;
     candidates_ = nullptr;
   }
-  if (ghost_) {
-    ghost_->Hide();
-    delete ghost_;
-    ghost_ = nullptr;
-  }
+
   if (symbols_) {
     symbols_->Hide();
     delete symbols_;
@@ -777,12 +770,6 @@ HRESULT TextService::ApplyState(TfEditCookie cookie, ITfContext* context, const 
     if (state.candidatesOpen) candidates_->Show(state, CompositionRect(cookie, context));
     else candidates_->Hide();
   }
-  if (ghost_) {
-    ghost_->Hide();
-    if (state.composing && !state.suggestion.empty()) {
-      ghost_->Show(Utf8ToWide(state.suggestion), GhostAnchor(cookie, context));
-    }
-  }
   return S_OK;
 }
 
@@ -880,6 +867,7 @@ void TextService::ApplyDisplayAttribute(TfEditCookie cookie, ITfContext* context
         selected->Release();
       }
     }
+
     range->Release();
   }
   property->Release();
@@ -961,113 +949,6 @@ RECT TextService::CompositionRect(TfEditCookie cookie, ITfContext* context) {
   return rect;
 }
 
-RECT TextService::GhostAnchor(TfEditCookie cookie, ITfContext* context) {
-  RECT typed {};
-  RECT endCaret {};
-  ITfContextView* view = nullptr;
-  ITfRange* range = nullptr;
-  if (context && composition_ && SUCCEEDED(context->GetActiveView(&view)) && view) {
-    if (SUCCEEDED(composition_->GetRange(&range)) && range) {
-      BOOL clipped = FALSE;
-      if (FAILED(view->GetTextExt(cookie, range, &typed, &clipped)) || !RectUsable(typed)) typed = {};
-      ITfRange* end = nullptr;
-      if (SUCCEEDED(range->Clone(&end)) && end) {
-        end->Collapse(cookie, TF_ANCHOR_END);
-        LONG moved = 0;
-        end->ShiftStart(cookie, -1, &moved, nullptr);
-        clipped = FALSE;
-        // Collapsed ranges come back empty in Chromium. The last character's box
-        // still lands on the line that holds the caret, including after a wrap.
-        if (moved == 0 || FAILED(view->GetTextExt(cookie, end, &endCaret, &clipped)) || !RectUsable(endCaret)) endCaret = {};
-        end->Release();
-      }
-      range->Release();
-    }
-    view->Release();
-  }
-
-  const int typedHeight = RectUsable(typed) ? static_cast<int>(typed.bottom - typed.top) : 0;
-  const int endHeight = RectUsable(endCaret) ? static_cast<int>(endCaret.bottom - endCaret.top) : 0;
-  const bool wrapped = typedHeight > 32;
-
-  RECT anchor {};
-  if (RectUsable(endCaret) && endHeight <= 32 && (!RectUsable(typed) || endCaret.bottom <= typed.bottom + 2) &&
-      (!wrapped || endCaret.top >= typed.top + typedHeight / 2)) {
-    anchor.left = endCaret.right;
-    anchor.top = endCaret.top;
-    anchor.right = endCaret.right + 1;
-    anchor.bottom = endCaret.bottom;
-  } else if (RectUsable(typed) && !wrapped) {
-    anchor.left = typed.right;
-    anchor.top = typed.top;
-    anchor.right = typed.right + 1;
-    anchor.bottom = typed.bottom;
-  } else if (RectUsable(typed) && wrapped) {
-    // The wrapped box starts on the first line but its right edge is the caret line.
-    const int line = 22;
-    anchor.left = typed.right;
-    anchor.bottom = typed.bottom;
-    anchor.top = typed.bottom - line;
-    anchor.right = typed.right + 1;
-  } else {
-    anchor = CompositionRect(cookie, context);
-    const int height = std::max(1, static_cast<int>(anchor.bottom - anchor.top));
-    if (anchor.right - anchor.left > std::max(8, height)) anchor.left = anchor.right;
-    anchor.right = anchor.left + 1;
-  }
-
-  RECT screenCaret {};
-  const int anchorHeight = std::max(1, static_cast<int>(anchor.bottom - anchor.top));
-  if (CaretScreenRect(&screenCaret) && screenCaret.bottom - screenCaret.top <= anchorHeight + 8) {
-    const bool sameLine = screenCaret.bottom > anchor.top && screenCaret.top < anchor.bottom;
-    const bool lastLine = wrapped && RectUsable(typed) && screenCaret.top >= typed.top + typedHeight / 2 &&
-                          screenCaret.bottom <= typed.bottom + 4;
-    if (sameLine || lastLine) {
-      anchor.top = screenCaret.top;
-      anchor.bottom = screenCaret.bottom;
-      // Chromium can report the previous composition width after Ctrl inserts the
-      // suggestion. The caret has already moved to the end, so start the ghost there.
-      if (screenCaret.left > anchor.left) anchor.left = screenCaret.left;
-      anchor.right = anchor.left + 1;
-    }
-  }
-  anchor.right = anchor.left + 1;
-  return anchor;
-}
-
-RECT TextService::SuggestionRect(TfEditCookie cookie, ITfContext* context, const ComposerState& state) {
-  RECT rect {};
-  if (!context || !composition_ || state.suggestion.empty()) return rect;
-  ITfContextView* view = nullptr;
-  ITfRange* range = nullptr;
-  if (FAILED(context->GetActiveView(&view)) || !view) return rect;
-  if (SUCCEEDED(composition_->GetRange(&range)) && range) {
-    ITfRange* ghost = nullptr;
-    if (SUCCEEDED(range->Clone(&ghost)) && ghost) {
-      ghost->Collapse(cookie, TF_ANCHOR_START);
-      LONG moved = 0;
-      const LONG start = static_cast<LONG>(Utf8ToWide(state.composition).size());
-      const LONG length = static_cast<LONG>(Utf8ToWide(state.suggestion).size());
-      ghost->ShiftStart(cookie, start, &moved, nullptr);
-      ghost->ShiftEnd(cookie, length, &moved, nullptr);
-      BOOL clipped = FALSE;
-      if (FAILED(view->GetTextExt(cookie, ghost, &rect, &clipped)) || !RectUsable(rect)) rect = {};
-      ghost->Release();
-    }
-    range->Release();
-  }
-  view->Release();
-  if (RectUsable(rect)) {
-    HDC screen = GetDC(nullptr);
-    if (screen) {
-      g_ghostHideColor = GetPixel(screen, rect.left + 1, rect.top + (rect.bottom - rect.top) / 2);
-      if (g_ghostHideColor == CLR_INVALID) g_ghostHideColor = RGB(255, 255, 255);
-      ReleaseDC(nullptr, screen);
-    }
-  }
-  return rect;
-}
-
 STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie, ITfComposition*) {
   if (composition_) {
     composition_->Release();
@@ -1075,7 +956,6 @@ STDMETHODIMP TextService::OnCompositionTerminated(TfEditCookie, ITfComposition*)
   }
   if (!endingComposition_ && composer_) composer_->ResetComposition();
   if (candidates_) candidates_->Hide();
-  if (ghost_) ghost_->Hide();
   return S_OK;
 }
 
@@ -1087,18 +967,15 @@ STDMETHODIMP TextService::EnumDisplayAttributeInfo(IEnumTfDisplayAttributeInfo**
 
 STDMETHODIMP TextService::GetDisplayAttributeInfo(REFGUID guid, ITfDisplayAttributeInfo** info) {
   if (!info) return E_INVALIDARG;
-  if (guid == GUID_WanYungDisplayAttribute) {
+  if (guid == GUID_HsiaoHuaDisplayAttribute) {
     *info = new DisplayAttributeInfo(0);
     return S_OK;
   }
-  if (guid == GUID_WanYungSelectedAttribute) {
+  if (guid == GUID_HsiaoHuaSelectedAttribute) {
     *info = new DisplayAttributeInfo(1);
     return S_OK;
   }
-  if (guid == GUID_WanYungGhostAttribute) {
-    *info = new DisplayAttributeInfo(2);
-    return S_OK;
-  }
+
   *info = nullptr;
   return E_INVALIDARG;
 }
@@ -1110,5 +987,5 @@ HRESULT CreateTextService(REFIID riid, void** ppv) {
   return hr;
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua
 

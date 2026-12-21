@@ -2,8 +2,8 @@
 
 #include <string>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 std::string ExpandMacro(const std::string& name);
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

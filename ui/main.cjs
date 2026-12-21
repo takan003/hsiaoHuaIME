@@ -251,7 +251,6 @@ const DEFAULT_UI_SETTINGS = {
   associationHabit: false,
   customHabit: false,
   phraseCandidates: true,
-  suggestionEnabled: true,
   inputFont: 'Microsoft JhengHei UI',
   mcbWeight: 40,
   mineWeight: 60,

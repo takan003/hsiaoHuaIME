@@ -36,12 +36,6 @@ function render(state: ComposerState): void {
   compositionEl.replaceChildren();
   if (state.composition) {
     compositionEl.append(state.composition);
-    if (state.suggestion) {
-      const ghost = document.createElement('span');
-      ghost.className = 'ghost';
-      ghost.textContent = state.suggestion;
-      compositionEl.append(ghost);
-    }
   } else {
     compositionEl.textContent = '（尚未輸入）';
   }
@@ -52,12 +46,6 @@ function render(state: ComposerState): void {
     preeditEl.textContent = `${chars.slice(0, state.targetOffset).join('')}【${target.join('')}】${chars.slice(state.targetOffset + target.length).join('')}`;
   } else {
     preeditEl.append(state.composition);
-    if (state.suggestion) {
-      const ghost = document.createElement('span');
-      ghost.className = 'ghost';
-      ghost.textContent = state.suggestion;
-      preeditEl.append(ghost);
-    }
   }
   candidatesEl.replaceChildren();
   if (state.candidatesOpen) {

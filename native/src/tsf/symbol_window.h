@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 class TextService;
 
@@ -49,4 +49,4 @@ class SymbolWindow {
   std::vector<Hit> hits_;
 };
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

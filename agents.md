@@ -17,7 +17,7 @@
 
 - 中文產品名：**小花輸入法**
 - 英文產品名：**HSIAO HUA IME**
-- 內部代號：**wanYung**
+- 內部代號：**hsiaoHua**
 - repo：`takan003/hsiaoHuaIME`（public）
 - 直接在這個 repo 修改，不要另開平行專案目錄
 
@@ -29,5 +29,5 @@
 - 引擎在 `src/engine/`，練習場在 `src/playground/`，詞庫編譯在 `scripts/build-dict.mjs`。
 - `data/vendor/mcbopomofo/` 來自小麥注音，不要刪除或改寫其授權檔。
 - 改 TypeScript 引擎後跑 `npm test`；改練習場後要實際打開頁面試打。
-- 改原生引擎或 TSF 後跑 `npm run build:native`，再用 `native/out/x64/wanyung_probe.exe --self-test` 確認轉換。
+- 改原生引擎或 TSF 後跑 `npm run build:native`，再用 `native/out/x64/hsiaohua_probe.exe --self-test` 確認轉換。
 - 原生詞庫由 `scripts/build-native-dict.mjs` 產生 `data/compiled/dict.bin`，安裝時要和 DLL 放在一起。

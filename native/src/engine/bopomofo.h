@@ -2,7 +2,7 @@
 
 #include <string>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 bool IsBopomofo(const std::string& symbol);
 
@@ -23,4 +23,4 @@ class SyllableBuilder {
   void Clear();
 };
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

@@ -4,7 +4,7 @@
 #include <iomanip>
 #include <sstream>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 std::string Pad2(int value) {
@@ -49,4 +49,4 @@ std::string ExpandMacro(const std::string& name) {
   return name;
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

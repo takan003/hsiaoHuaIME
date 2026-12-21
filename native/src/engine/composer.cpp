@@ -8,7 +8,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 bool IsAsciiLetter(const std::string& key) {
@@ -128,10 +128,8 @@ const ComposerState& Composer::HandleKeyUp(const KeyEvent& event) {
     if (tapped && NormalizeChord(dict_->Settings().hotkeys.toggleMode) == "Shift") ToggleMode();
   }
   if (event.key == "Control") {
-    const bool tapped = ctrlArmed_;
     ctrlArmed_ = false;
     ctrlHeld_ = false;
-    if (tapped) AcceptSuggestion();
   }
   Refresh();
   return state_;
@@ -471,10 +469,6 @@ void Composer::ResetComposition() {
   cursor_ = 0;
   caret_ = 0;
   CloseCandidates();
-  suggestionText_.clear();
-  suggestionReading_.clear();
-  suggestionRemainder_.clear();
-  suggestionStart_ = 0;
   Refresh();
 }
 
@@ -504,9 +498,6 @@ void Composer::Refresh() {
   state_.candidatesOpen = candidatesOpen_ || punctuationOpen_;
   state_.commit = lastCommit_;
   state_.fullWidth = fullWidth_;
-  RefreshSuggestion();
-  state_.suggestion = suggestionRemainder_;
-  state_.suggestionText = suggestionText_;
 }
 
 bool Composer::HandleCandidateKeys(const std::string& key) {
@@ -660,8 +651,13 @@ void Composer::ConvertRange() {
   for (int i = 0; i < n; ++i) {
     if (slots_[static_cast<size_t>(i)].locked) freezeEnd = i;
   }
+  // Already-formed phrases must not be broken by later syllables, even under
+  // backward association (e.g. 優先 + 遊 must stay 優先…, not 優閒遊).
+  const std::string& mode = dict_->Settings().association;
+  const bool protectFormedPhrases = mode != "off";
   auto frozen = [&](int index) {
-    return index <= freezeEnd || slots_[static_cast<size_t>(index)].locked;
+    return index <= freezeEnd || slots_[static_cast<size_t>(index)].locked ||
+           (protectFormedPhrases && slots_[static_cast<size_t>(index)].fromPhrase);
   };
 
   struct PathState {
@@ -737,11 +733,18 @@ void Composer::ConvertRange() {
           texts.push_back(fallback);
         }
 
+        // Only when extending after an already-protected phrase: keep the
+        // primary character for a lone trailing syllable (何必 + 問, not 文).
+        std::string primary;
+        if (protectFormedPhrases && len == 1 && i > 0 && frozen(i - 1) && !readings.empty()) {
+          primary = FirstHanOrSelf(dict_->LookupChars(readings[0], slots_[static_cast<size_t>(i)].loose), "");
+        }
         for (const auto& text : texts) {
           const auto chars = Utf8Chars(text);
           PathState next;
           next.score = state.score + ContextScore(state.lastChar, text, i + len) +
-                       0.18 * dict_->Score(text, readings.empty() ? "" : readings[0]);
+                       0.18 * dict_->Score(text, readings.empty() ? "" : readings[0]) +
+                       (!primary.empty() && text == primary ? 8.0 : 0.0);
           next.prevPos = i;
           next.prevChar = state.lastChar;
           next.text = text;
@@ -888,7 +891,8 @@ void Composer::OpenCandidates() {
 void Composer::ApplyOrdinalDi() {
   for (size_t i = 0; i + 1 < slots_.size(); ++i) {
     Slot& slot = slots_[i];
-    if (slot.locked || slot.literal) continue;
+    // Do not rewrite a character that already belongs to a phrase such as 目的.
+    if (slot.locked || slot.literal || slot.fromPhrase) continue;
     const std::string& reading = slot.builder.Reading();
     if (reading != "ㄉㄧˋ" && !(slot.loose && StripTone(reading) == "ㄉㄧ")) continue;
     if (!StartsWithNumeral(slots_[i + 1].text)) continue;
@@ -1086,79 +1090,4 @@ void Composer::CloseCandidates() {
   candidateIndex_ = 0;
 }
 
-void Composer::RefreshSuggestion() {
-  suggestionText_.clear();
-  suggestionReading_.clear();
-  suggestionRemainder_.clear();
-  suggestionStart_ = 0;
-  if (!dict_->Settings().suggestionEnabled) return;
-  if (mode_ != "zh" || candidatesOpen_ || punctuationOpen_) return;
-  if (!current_.Empty() || slots_.empty() || caret_ != static_cast<int>(slots_.size())) return;
-
-  // Suggestions follow the words just typed. A comma or an earlier phrase must
-  // not hide the completion for the tail, such as 帥 -> 哥.
-  size_t start = slots_.size();
-  while (start > 0) {
-    const Slot& slot = slots_[start - 1];
-    if (slot.literal || !IsHanOnly(slot.text) || Utf8Chars(slot.text).size() != 1) break;
-    --start;
-  }
-  for (size_t index = start; index < slots_.size(); ++index) {
-    std::string prefix;
-    std::vector<std::string> readings;
-    std::vector<bool> loose;
-    for (size_t i = index; i < slots_.size(); ++i) {
-      prefix += slots_[i].text;
-      readings.push_back(slots_[i].builder.Reading());
-      loose.push_back(slots_[i].loose);
-    }
-    const Completion hit = dict_->SuggestCompletion(prefix, readings, loose);
-    if (hit.remainder.empty()) continue;
-    suggestionStart_ = static_cast<int>(index);
-    suggestionText_ = hit.text;
-    suggestionReading_ = hit.reading;
-    suggestionRemainder_ = hit.remainder;
-    return;
-  }
-}
-
-void Composer::AcceptSuggestion() {
-  RefreshSuggestion();
-  if (suggestionText_.empty() || suggestionRemainder_.empty()) return;
-  const auto chars = Utf8Chars(suggestionText_);
-  std::vector<std::string> readings;
-  std::string current;
-  for (char ch : suggestionReading_) {
-    if (ch == ' ') {
-      if (!current.empty()) readings.push_back(current);
-      current.clear();
-    } else {
-      current.push_back(ch);
-    }
-  }
-  if (!current.empty()) readings.push_back(current);
-  const size_t matched = slots_.size() - static_cast<size_t>(suggestionStart_);
-  if (chars.size() != readings.size() || matched == 0 || suggestionStart_ < 0 || chars.size() <= matched) return;
-  if (!current_.Empty()) FinalizeCurrent(true);
-  for (size_t i = 0; i < matched; ++i) {
-    Slot& slot = slots_[static_cast<size_t>(suggestionStart_) + i];
-    slot.text = chars[i];
-    slot.locked = true;
-    slot.fromPhrase = true;
-  }
-  for (size_t i = matched; i < chars.size(); ++i) {
-    Slot slot;
-    slot.builder = BuilderFromReading(readings[i]);
-    slot.text = chars[i];
-    slot.locked = true;
-    slot.fromPhrase = true;
-    slots_.push_back(slot);
-  }
-  caret_ = static_cast<int>(slots_.size());
-  cursor_ = TargetIndex();
-  dict_->Learn(suggestionText_);
-  dict_->Remember(suggestionReading_, suggestionText_);
-  CloseCandidates();
-}
-
-}  // namespace wanyung
+}  // namespace HsiaoHua

@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 std::vector<std::string> Utf8Chars(const std::string& text);
 bool IsHanChar(const std::string& character);
@@ -16,4 +16,4 @@ std::string WideToUtf8(const std::wstring& text);
 int Utf16Length(const std::string& text);
 int Utf16Offset(const std::string& text, int codePointOffset);
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

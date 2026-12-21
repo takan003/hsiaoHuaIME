@@ -8,10 +8,10 @@
 #include <algorithm>
 #include <string>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
-constexpr wchar_t kClassName[] = L"WanYungCandidateWindow";
+constexpr wchar_t kClassName[] = L"HsiaoHuaCandidateWindow";
 constexpr int kRowHeight = 28;
 constexpr int kFooterHeight = 26;
 constexpr int kMinWidth = 72;
@@ -390,4 +390,4 @@ LRESULT CALLBACK CandidateWindow::WndProc(HWND hwnd, UINT message, WPARAM wParam
   }
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

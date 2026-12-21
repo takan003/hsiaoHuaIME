@@ -10,7 +10,7 @@
 #include <cmath>
 #include <fstream>
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 class Reader {
@@ -126,28 +126,6 @@ std::vector<std::string> SplitPhraseReading(const std::string& reading) {
   return parts;
 }
 
-bool ReadingsFit(const std::vector<std::string>& slotReadings, const std::vector<std::string>& phraseReadings,
-                 const std::vector<bool>& loose) {
-  for (size_t i = 0; i < slotReadings.size(); ++i) {
-    const std::string& slot = slotReadings[i];
-    const std::string phrase = i < phraseReadings.size() ? phraseReadings[i] : "";
-    if (slot.empty() || phrase.empty()) continue;
-    const bool looseSlot = i < loose.size() && loose[i];
-    if (looseSlot || !HasTone(slot)) {
-      if (StripTone(slot) != StripTone(phrase)) return false;
-    } else if (slot != phrase) {
-      return false;
-    }
-  }
-  return true;
-}
-
-std::string JoinChars(const std::vector<std::string>& chars, size_t start) {
-  std::string out;
-  for (size_t i = start; i < chars.size(); ++i) out += chars[i];
-  return out;
-}
-
 }  // namespace
 
 bool Dictionary::Load(const std::wstring& path) {
@@ -178,7 +156,6 @@ bool Dictionary::Load(const std::wstring& path) {
   totalChars_ = charSum + 1;
   vocabSize_ = std::max<double>(static_cast<double>(charFreq_.size()), 1);
   ReloadUserData();
-  BuildPrefixIndex();
   return true;
 }
 
@@ -318,13 +295,23 @@ std::vector<std::string> Dictionary::LookupChars(const std::string& reading, boo
   return {};
 }
 
-bool Dictionary::MatchesMarkedTones(const std::string& text, const std::vector<std::string>& readings) const {
+bool Dictionary::MatchesMarkedTones(const std::string& text, const std::vector<std::string>& readings, bool loose) const {
   const auto chars = Utf8Chars(text);
   if (chars.size() != readings.size()) return true;
   for (size_t i = 0; i < readings.size(); ++i) {
-    if (!HasTone(readings[i])) continue;
-    const auto exact = charsExact_.find(readings[i]);
-    if (exact == charsExact_.end()) return false;
+    const std::string& reading = readings[i];
+    if (HasTone(reading)) {
+      const auto exact = charsExact_.find(reading);
+      if (exact == charsExact_.end()) return false;
+      if (std::find(exact->second.begin(), exact->second.end(), chars[i]) == exact->second.end()) return false;
+      continue;
+    }
+    // Unmarked / ˉ is 陰平. Strict mode must not accept ㄒㄧㄢˊ as ㄒㄧㄢˉ.
+    if (loose) continue;
+    const std::string base = StripTone(reading);
+    auto exact = charsExact_.find(base);
+    if (exact == charsExact_.end()) exact = charsExact_.find(reading);
+    if (exact == charsExact_.end() || exact->second.empty()) continue;
     if (std::find(exact->second.begin(), exact->second.end(), chars[i]) == exact->second.end()) return false;
   }
   return true;
@@ -339,7 +326,7 @@ std::vector<std::string> Dictionary::LookupPhrases(const std::vector<std::string
   bool allExact = true;
   for (const auto& reading : readings) {
     stripped.push_back(StripTone(reading));
-    if (!HasTone(reading) && !charsExact_.count(reading)) allExact = false;
+    if (!HasTone(reading) && !charsExact_.count(StripTone(reading)) && !charsExact_.count(reading)) allExact = false;
   }
   const std::string looseKey = Join(stripped, '-');
   std::vector<std::string> found;
@@ -384,7 +371,7 @@ std::vector<std::string> Dictionary::LookupPhrases(const std::vector<std::string
   extra.insert(extra.end(), found.begin(), found.end());
   std::vector<std::string> matched;
   for (const auto& text : extra) {
-    if (MatchesMarkedTones(text, readings)) matched.push_back(text);
+    if (MatchesMarkedTones(text, readings, loose)) matched.push_back(text);
   }
   return matched;
 }
@@ -479,58 +466,4 @@ std::vector<Candidate> Dictionary::CandidatesFor(const std::vector<std::string>&
   return items;
 }
 
-void Dictionary::BuildPrefixIndex() {
-  prefixIndex_.clear();
-  for (const auto& entry : phrasesExact_) {
-    for (const auto& raw : entry.second) {
-      const std::string text = raw.rfind("MACRO@", 0) == 0 ? ExpandMacro(raw) : raw;
-      const auto chars = Utf8Chars(text);
-      if (chars.empty()) continue;
-      prefixIndex_[chars.front()].push_back(PhraseHint{text, entry.first});
-    }
-  }
-}
-
-Completion Dictionary::SuggestCompletion(const std::string& prefix, const std::vector<std::string>& readings,
-                                         const std::vector<bool>& loose) const {
-  Completion best;
-  const auto prefixChars = Utf8Chars(prefix);
-  if (prefixChars.empty() || prefixChars.size() != readings.size()) return best;
-  std::unordered_map<std::string, bool> seen;
-  double bestScore = 0;
-  size_t bestLength = 0;
-  bool found = false;
-
-  auto consider = [&](const std::string& text, const std::string& reading) {
-    const auto chars = Utf8Chars(text);
-    if (chars.size() <= prefixChars.size() || text.rfind(prefix, 0) != 0 || seen[text]) return;
-    if (!IsHanOnly(text)) return;
-    if (!settings_.emoji && HasEmoji(text)) return;
-    if (!settings_.rareChars && IsRareText(text)) return;
-    const auto phraseReadings = SplitPhraseReading(reading);
-    if (phraseReadings.size() != chars.size() || !ReadingsFit(readings, phraseReadings, loose)) return;
-    seen[text] = true;
-    const double score = Score(text, phraseReadings.empty() ? "" : phraseReadings[0]);
-    const bool better = !found || score > bestScore ||
-                        (score == bestScore && chars.size() > bestLength) ||
-                        (score == bestScore && chars.size() == bestLength &&
-                         CompareStringEx(L"zh-Hant", 0, Utf8ToWide(text).c_str(), -1, Utf8ToWide(best.text).c_str(), -1,
-                                         nullptr, nullptr, 0) < CSTR_EQUAL);
-    if (!better) return;
-    found = true;
-    bestScore = score;
-    bestLength = chars.size();
-    best.text = text;
-    best.reading = Join(phraseReadings, ' ');
-    best.remainder = JoinChars(chars, prefixChars.size());
-  };
-
-  const auto indexed = prefixIndex_.find(prefixChars.front());
-  if (indexed != prefixIndex_.end()) {
-    for (const auto& item : indexed->second) consider(item.text, item.reading);
-  }
-  for (const auto& item : custom_) consider(item.text, item.reading);
-  return best;
-}
-
-}  // namespace wanyung
+}  // namespace HsiaoHua

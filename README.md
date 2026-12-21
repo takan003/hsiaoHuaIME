@@ -21,6 +21,7 @@ Windows 注音輸入法。
 - 注音排列：大千、倚天、許氏、精業
 - 聲調可以省略
 - 組字中可用方向鍵選字，並顯示關聯詞語
+- 組字中按 Ctrl + ↓，整段還原成剛輸入的注音，方便打注音火星文
 - 候選字可開關 emoji 與生難字
 - 個人詞頻與自訂常用詞語，可匯出後拿到另一台電腦匯入
 - 常用標點可用熱鍵直接送出，熱鍵與符號組合也可匯出、匯入
@@ -50,7 +51,7 @@ Windows 11 的標點符號表：
 ## 說明與贊助
 
 - 公開版本：GitHub Release
-- 安裝版本：2026.12.21 version 1.0.1
+- 安裝版本：2026.12.22 version 1.0.1
 - 作者姓名：張家誠 (Chang, Chia-Cheng)
 - 程式網址：https://github.com/takan003/hsiaoHuaIME
 - 按讚：https://takan003.duckdns.org/hsiaoHuaIME

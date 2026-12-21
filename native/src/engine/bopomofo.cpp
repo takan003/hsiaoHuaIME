@@ -2,7 +2,7 @@
 
 #include "utf8.h"
 
-namespace wanyung {
+namespace HsiaoHua {
 namespace {
 
 bool InSet(const std::string& symbol, const char* const* items, size_t count) {
@@ -86,4 +86,4 @@ void SyllableBuilder::Clear() {
   tone.clear();
 }
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

@@ -42,8 +42,6 @@ export interface ComposerState {
   candidatesOpen: boolean;
   commit: string;
   fullWidth: boolean;
-  suggestion: string;
-  suggestionText: string;
 }
 
 export interface DictionaryData {

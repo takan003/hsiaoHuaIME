@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 constexpr int kCandidatePageSize = 9;
 
@@ -34,8 +34,6 @@ struct ComposerState {
   int targetOffset = 0;
   std::string targetText;
   bool fullWidth = false;
-  std::string suggestion;
-  std::string suggestionText;
 };
 
 class Composer {
@@ -91,8 +89,6 @@ class Composer {
   void CommitText(const std::string& text);
   bool IsComposing() const;
   void CloseCandidates();
-  void RefreshSuggestion();
-  void AcceptSuggestion();
 
   Dictionary* dict_;
   std::string mode_ = "zh";
@@ -110,11 +106,7 @@ class Composer {
   bool ctrlArmed_ = false;
   bool ctrlHeld_ = false;
   bool fullWidth_ = false;
-  std::string suggestionText_;
-  std::string suggestionReading_;
-  std::string suggestionRemainder_;
-  int suggestionStart_ = 0;
   ComposerState state_;
 };
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

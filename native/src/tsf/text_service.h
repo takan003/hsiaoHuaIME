@@ -3,14 +3,13 @@
 #include "candidate_window.h"
 #include "engine/composer.h"
 #include "engine/dictionary.h"
-#include "ghost_window.h"
 #include "langbar.h"
 #include "symbol_window.h"
 
 #include <msctf.h>
 #include <windows.h>
 
-namespace wanyung {
+namespace HsiaoHua {
 
 class TextService : public ITfTextInputProcessorEx,
                     public ITfThreadMgrEventSink,
@@ -87,8 +86,6 @@ class TextService : public ITfTextInputProcessorEx,
   void SetSelectionToRangeEnd(TfEditCookie cookie, ITfContext* context, ITfRange* range);
   void FinishComposition(TfEditCookie cookie, ITfContext* context);
   RECT CompositionRect(TfEditCookie cookie, ITfContext* context);
-  RECT GhostAnchor(TfEditCookie cookie, ITfContext* context);
-  RECT SuggestionRect(TfEditCookie cookie, ITfContext* context, const ComposerState& state);
 
   LONG refCount_ = 1;
   ITfThreadMgr* threadMgr_ = nullptr;
@@ -98,7 +95,6 @@ class TextService : public ITfTextInputProcessorEx,
   DWORD threadSinkCookie_ = TF_INVALID_COOKIE;
   DWORD displayAtom_ = TF_INVALID_GUIDATOM;
   DWORD selectedAtom_ = TF_INVALID_GUIDATOM;
-  DWORD ghostAtom_ = TF_INVALID_GUIDATOM;
   HHOOK keyboardHook_ = nullptr;
   HHOOK lowLevelHook_ = nullptr;
   DWORD lastSymbolToggle_ = 0;
@@ -108,7 +104,6 @@ class TextService : public ITfTextInputProcessorEx,
   bool endingComposition_ = false;
   Composer* composer_ = nullptr;
   CandidateWindow* candidates_ = nullptr;
-  GhostWindow* ghost_ = nullptr;
   SymbolWindow* symbols_ = nullptr;
   LangBarButton* langBar_ = nullptr;
 };
@@ -120,4 +115,4 @@ void SetModuleInstance(HINSTANCE instance);
 HINSTANCE ModuleInstance();
 Dictionary* SharedDictionary();
 
-}  // namespace wanyung
+}  // namespace HsiaoHua

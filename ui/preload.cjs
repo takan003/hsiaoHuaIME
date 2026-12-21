@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('wanyung', {
+contextBridge.exposeInMainWorld('hsiaoHua', {
   close() {
     ipcRenderer.send('close');
   },

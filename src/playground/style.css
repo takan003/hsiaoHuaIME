@@ -108,15 +108,6 @@ textarea {
   letter-spacing: 0.08em;
 }
 
-.ghost {
-  color: var(--ink);
-  opacity: 0.38;
-  font: inherit;
-  letter-spacing: inherit;
-  margin: 0;
-  padding: 0;
-}
-
 .candidates {
   display: flex;
   flex-wrap: wrap;
