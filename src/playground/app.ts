@@ -26,6 +26,17 @@ const WIN11_ROWS = [
 ];
 let symbolTableOpen = false;
 let symbolTableKind: 'win10' | 'win11' = 'win10';
+let swallowPadKey = '';
+
+const WIN10_CODE_KEYS: Record<string, string> = {
+  Backquote: '`', Digit1: '1', Digit2: '2', Digit3: '3', Digit4: '4', Digit5: '5',
+  Digit6: '6', Digit7: '7', Digit8: '8', Digit9: '9', Digit0: '0', Minus: '-', Equal: '=',
+  Backslash: '\\', KeyQ: 'q', KeyW: 'w', KeyE: 'e', KeyR: 'r', KeyT: 't', KeyY: 'y',
+  KeyU: 'u', KeyI: 'i', KeyO: 'o', KeyP: 'p', BracketLeft: '[', BracketRight: ']',
+  KeyA: 'a', KeyS: 's', KeyD: 'd', KeyF: 'f', KeyG: 'g', KeyH: 'h', KeyJ: 'j', KeyK: 'k',
+  KeyL: 'l', Semicolon: ';', Quote: "'", KeyZ: 'z', KeyX: 'x', KeyC: 'c', KeyV: 'v',
+  KeyB: 'b', KeyN: 'n', KeyM: 'm', Comma: ',', Period: '.', Slash: '/',
+};
 
 const data = (await fetch('/dict.json').then((res) => res.json())) as DictionaryData;
 const composer = new Composer(new Dictionary(data));
@@ -40,7 +51,7 @@ function render(state: ComposerState): void {
     compositionEl.textContent = '（尚未輸入）';
   }
   preeditEl.replaceChildren();
-  if (state.candidatesOpen && state.targetText) {
+  if (state.candidatesOpen && state.targetText && !state.associationOpen) {
     const chars = [...state.composition];
     const target = [...state.targetText];
     preeditEl.textContent = `${chars.slice(0, state.targetOffset).join('')}【${target.join('')}】${chars.slice(state.targetOffset + target.length).join('')}`;
@@ -162,6 +173,11 @@ function renderSymbolPad(): void {
 }
 
 function onKey(event: KeyboardEvent, up = false): void {
+  if (swallowPadKey && event.code === swallowPadKey) {
+    event.preventDefault();
+    if (up) swallowPadKey = '';
+    return;
+  }
   if (!up && event.ctrlKey && event.altKey && event.key === ',') {
     event.preventDefault();
     if (symbolTableOpen) {
@@ -180,9 +196,11 @@ function onKey(event: KeyboardEvent, up = false): void {
       return;
     }
     if (symbolTableKind === 'win10') {
-      const symbol = WIN10_SYMBOLS[event.key.length === 1 ? event.key.toLowerCase() : event.key];
+      const padKey = WIN10_CODE_KEYS[event.code] ?? (event.key.length === 1 ? event.key.toLowerCase() : event.key);
+      const symbol = WIN10_SYMBOLS[padKey];
       if (symbol && !event.ctrlKey && !event.altKey) {
         event.preventDefault();
+        swallowPadKey = event.code;
         insertPickedSymbol(symbol);
         symbolPad.hidden = true;
         symbolTableOpen = false;

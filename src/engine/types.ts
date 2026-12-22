@@ -40,6 +40,7 @@ export interface ComposerState {
   candidates: Candidate[];
   candidateIndex: number;
   candidatesOpen: boolean;
+  associationOpen: boolean;
   commit: string;
   fullWidth: boolean;
 }

@@ -73,6 +73,10 @@ class Composer {
   double ContextScore(const std::string& prev, const std::string& text, int end) const;
   void ApplyCharacterHabit();
   void OpenCandidates();
+  void OpenAssociations();
+  void ApplyAssociation(const Candidate& chosen);
+  std::string AssociationSeedBeforeCaret() const;
+  void LockSeedSlots(const std::string& seed);
   void ApplyOrdinalDi();
   void PlaceReadingOnFirstPage();
   void OpenPunctuation();
@@ -100,6 +104,8 @@ class Composer {
   int candidateIndex_ = 0;
   bool candidatesOpen_ = false;
   bool punctuationOpen_ = false;
+  bool associationOpen_ = false;
+  std::string associationSeed_;
   std::string lastCommit_;
   bool shiftArmed_ = false;
   bool shiftHeld_ = false;

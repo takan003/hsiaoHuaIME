@@ -678,6 +678,63 @@ test('paste stays inside the composition', () => {
   assert.equal(state.composing, true);
 });
 
+function chooseText(composer: Composer, text: string): void {
+  composer.handleKey({ key: 'ArrowDown' });
+  const index = composer.getState().candidates.findIndex((item) => item.text === text);
+  assert.ok(index >= 0, `missing candidate ${text}`);
+  composer.chooseCandidate(index);
+}
+
+test('up arrow opens associations for the character before the caret', () => {
+  const composer = new Composer(dict);
+  type(composer, ['g', '4']);
+  chooseText(composer, '事');
+  assert.equal(composer.getState().composition, '事');
+  composer.handleKey({ key: 'ArrowUp' });
+  const opened = composer.getState();
+  assert.equal(opened.candidatesOpen, true);
+  const texts = opened.candidates.map((item) => item.text);
+  assert.equal(texts.includes('事情'), true);
+  assert.equal(texts.includes('事實'), true);
+  assert.equal(texts.includes('事件'), true);
+  assert.equal(texts.every((text) => text.startsWith('事') && text !== '事'), true);
+  const scores = opened.candidates.map((item) => item.score);
+  for (let i = 1; i < scores.length; i += 1) assert.ok(scores[i - 1]! >= scores[i]!);
+  const index = texts.indexOf('事實');
+  composer.chooseCandidate(index);
+  assert.equal(composer.getState().composition, '事實');
+  assert.equal(composer.getState().candidatesOpen, false);
+});
+
+test('association menu stays closed when the setting is off', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, associationMenu: false }, emptyHabits(), []);
+  type(composer, ['g', '4']);
+  chooseText(composer, '事');
+  composer.handleKey({ key: 'ArrowUp' });
+  assert.equal(composer.getState().candidatesOpen, false);
+  assert.equal(composer.getState().composition, '事');
+});
+
+test('association uses the word before the caret when it can continue', () => {
+  const composer = new Composer(dict);
+  type(composer, ['g', '4']);
+  chooseText(composer, '事');
+  composer.handleKey({ key: 'ArrowUp' });
+  const fact = composer.getState().candidates.findIndex((item) => item.text === '事實');
+  assert.ok(fact >= 0);
+  composer.chooseCandidate(fact);
+  assert.equal(composer.getState().composition, '事實');
+  composer.handleKey({ key: 'ArrowUp' });
+  const opened = composer.getState();
+  assert.equal(opened.candidatesOpen, true);
+  assert.equal(opened.candidates[0]?.text.startsWith('事實'), true);
+  const next = opened.candidates.findIndex((item) => item.text === '事實上');
+  assert.ok(next >= 0);
+  composer.chooseCandidate(next);
+  assert.equal(composer.getState().composition, '事實上');
+});
+
 test('custom phrases appear in candidates', () => {
   const composer = new Composer(dict);
   composer.configure(DEFAULT_SETTINGS, emptyHabits(), [{ text: '小花詞', reading: 'ㄒㄧㄠˇ ㄏㄨㄚ' }]);

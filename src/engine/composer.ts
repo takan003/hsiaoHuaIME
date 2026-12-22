@@ -29,6 +29,14 @@ function isReadingText(text: string): boolean {
   return chars.length > 0 && chars.every((character) => isBopomofo(character));
 }
 
+function builderFromReading(reading: string): SyllableBuilder {
+  const builder = new SyllableBuilder();
+  for (const symbol of reading) {
+    if (isBopomofo(symbol)) builder.accept(symbol);
+  }
+  return builder;
+}
+
 interface Slot {
   builder: SyllableBuilder;
   text: string;
@@ -52,6 +60,8 @@ export class Composer {
   private candidateIndex = 0;
   private candidatesOpen = false;
   private punctuationOpen = false;
+  private associationOpen = false;
+  private associationSeed = '';
   private lastCommit = '';
   private shiftArmed = false;
   private shiftHeld = false;
@@ -106,6 +116,7 @@ export class Composer {
       candidates: this.candidates,
       candidateIndex: this.candidateIndex,
       candidatesOpen: this.candidatesOpen || this.punctuationOpen,
+      associationOpen: this.associationOpen,
       commit: this.lastCommit,
       fullWidth: this.fullWidth,
     };
@@ -206,6 +217,7 @@ export class Composer {
       }
       if (key === 'ArrowUp' || key === 'PageUp') {
         if (this.candidatesOpen) this.moveCandidate(-1);
+        else if (key === 'ArrowUp') this.openAssociations();
         return this.getState();
       }
       if (key === 'ArrowLeft') {
@@ -260,6 +272,7 @@ export class Composer {
     }
     if (key === 'ArrowUp' || key === 'PageUp') {
       if (this.candidatesOpen) this.moveCandidate(-1);
+      else if (key === 'ArrowUp') this.openAssociations();
       return this.getState();
     }
     if (key === 'ArrowLeft') {
@@ -329,6 +342,10 @@ export class Composer {
   chooseCandidate(index: number): void {
     const chosen = this.candidates[index];
     if (!chosen) return;
+    if (this.associationOpen) {
+      this.applyAssociation(chosen);
+      return;
+    }
     if (this.punctuationOpen) {
       this.punctuationOpen = false;
       this.candidatesOpen = false;
@@ -419,8 +436,7 @@ export class Composer {
       return true;
     }
     if (this.punctuationOpen) return true;
-    this.candidatesOpen = false;
-    this.candidates = [];
+    this.closeCandidates();
     return false;
   }
 
@@ -732,6 +748,8 @@ export class Composer {
     this.candidatesOpen = this.candidates.length > 0;
     this.candidateIndex = 0;
     this.punctuationOpen = false;
+    this.associationOpen = false;
+    this.associationSeed = '';
   }
 
   private applyOrdinalDi(): void {
@@ -762,6 +780,8 @@ export class Composer {
 
   private openPunctuation(): void {
     this.punctuationOpen = true;
+    this.associationOpen = false;
+    this.associationSeed = '';
     this.candidatesOpen = true;
     this.candidateIndex = 0;
     this.candidates = PUNCTUATION_PAGE.map((text, index) => ({
@@ -909,8 +929,80 @@ export class Composer {
   private closeCandidates(): void {
     this.candidatesOpen = false;
     this.punctuationOpen = false;
+    this.associationOpen = false;
+    this.associationSeed = '';
     this.candidates = [];
     this.candidateIndex = 0;
+  }
+
+  private openAssociations(): void {
+    if (!this.settings.associationMenu) return;
+    if (!this.current.empty) this.finalizeCurrent(true);
+    if (this.caret <= 0 || this.slots.length === 0) return;
+    const seed = this.associationSeedBeforeCaret();
+    if (!seed) return;
+    const items = this.dict.associate(seed);
+    if (!items.length) return;
+    this.associationSeed = seed;
+    this.associationOpen = true;
+    this.candidates = items.map((item) => ({ ...item, start: this.caret }));
+    this.candidateIndex = 0;
+    this.candidatesOpen = true;
+    this.punctuationOpen = false;
+  }
+
+  private associationSeedBeforeCaret(): string {
+    const before = this.slots.slice(0, this.caret).map((slot) => slot.text).join('');
+    const chars = [...before];
+    let start = chars.length;
+    while (start > 0 && /^\p{Script=Han}$/u.test(chars[start - 1] ?? '')) start -= 1;
+    const han = chars.slice(start);
+    if (!han.length) return '';
+    const limit = Math.min(9, han.length);
+    for (let len = limit; len >= 2; len -= 1) {
+      const word = han.slice(han.length - len).join('');
+      if (this.dict.hasPhrase(word) && this.dict.associate(word).length) return word;
+    }
+    return han[han.length - 1] ?? '';
+  }
+
+  private applyAssociation(chosen: Candidate): void {
+    const seed = this.associationSeed;
+    this.closeCandidates();
+    if (!seed || !chosen.text.startsWith(seed)) return;
+    const seedChars = [...seed];
+    const phraseChars = [...chosen.text];
+    const remainder = phraseChars.slice(seedChars.length);
+    if (!remainder.length) return;
+    const readings = chosen.reading.split(/[ -]/).filter(Boolean);
+    this.lockSeedSlots(seed);
+    const inserted = remainder.map((text, index) => {
+      const reading = readings[seedChars.length + index] ?? '';
+      return {
+        builder: builderFromReading(reading),
+        text,
+        locked: true,
+        loose: false,
+        literal: false,
+        fromPhrase: true,
+      };
+    });
+    this.slots.splice(this.caret, 0, ...inserted);
+    this.caret += inserted.length;
+    this.dict.learn(chosen.text);
+    this.dict.remember(chosen.reading, chosen.text);
+    this.convertUnlocked();
+    this.cursor = this.targetIndex();
+  }
+
+  private lockSeedSlots(seed: string): void {
+    let remaining = [...seed].length;
+    for (let i = this.caret - 1; i >= 0 && remaining > 0; i -= 1) {
+      const slot = this.slots[i];
+      if (!slot) break;
+      slot.locked = true;
+      remaining -= [...slot.text].length;
+    }
   }
 
   private resetComposition(): void {

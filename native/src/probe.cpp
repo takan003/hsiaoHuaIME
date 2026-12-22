@@ -399,6 +399,38 @@ int wmain(int argc, wchar_t** argv) {
       const auto& marked = custom.HandleKey(star);
       if (marked.commit != "★") failures += Fail("saved custom symbol", marked.commit, "★");
     }
+    {
+      HsiaoHua::Composer composer(&dict);
+      TypeKeys(composer, {"g", "4"});
+      composer.HandleKey(HsiaoHua::KeyEvent{"ArrowDown"});
+      int shi = -1;
+      for (int i = 0; i < static_cast<int>(composer.State().candidates.size()); ++i) {
+        if (composer.State().candidates[static_cast<size_t>(i)].text == "事") shi = i;
+      }
+      if (shi < 0) failures += Fail("association pick 事", "missing", "事");
+      else composer.ChooseCandidate(shi);
+      if (composer.State().composition != "事") failures += Fail("association seed", composer.State().composition, "事");
+      composer.HandleKey(HsiaoHua::KeyEvent{"ArrowUp"});
+      const auto opened = composer.State();
+      bool hasFact = false;
+      bool hasThing = false;
+      for (const auto& item : opened.candidates) {
+        if (item.text == "事實") hasFact = true;
+        if (item.text == "事情") hasThing = true;
+      }
+      if (!opened.candidatesOpen || !hasFact || !hasThing) {
+        failures += Fail("association menu", opened.candidatesOpen ? "missing 事實/事情" : "closed", "事實 and 事情");
+      } else {
+        int index = -1;
+        for (int i = 0; i < static_cast<int>(opened.candidates.size()); ++i) {
+          if (opened.candidates[static_cast<size_t>(i)].text == "事實") index = i;
+        }
+        composer.ChooseCandidate(index);
+        if (composer.State().composition != "事實") {
+          failures += Fail("association choose", composer.State().composition, "事實");
+        }
+      }
+    }
     if (failures == 0) std::cout << "native self-test passed\n";
     return failures == 0 ? 0 : 1;
   }

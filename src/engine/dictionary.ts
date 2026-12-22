@@ -15,6 +15,9 @@ export class Dictionary {
   private habits: UserHabits = emptyHabits();
   private custom: CustomPhrase[] = [];
   private big5 = new Set<string>();
+  private phraseIndexReady = false;
+  private phrasesByHead = new Map<string, { text: string; reading: string }[]>();
+  private phraseTexts = new Set<string>();
 
   constructor(data: DictionaryData) {
     this.data = data;
@@ -40,6 +43,7 @@ export class Dictionary {
     };
     this.habits = habits;
     this.custom = custom;
+    this.phraseIndexReady = false;
     this.refreshPersonalTotal();
   }
 
@@ -233,6 +237,57 @@ export class Dictionary {
       return [...common, ...rare];
     }
     return items;
+  }
+
+  hasPhrase(text: string): boolean {
+    this.ensurePhraseIndex();
+    return this.phraseTexts.has(text) || this.custom.some((item) => item.text === text);
+  }
+
+  associate(seed: string): Candidate[] {
+    this.ensurePhraseIndex();
+    const seedChars = [...seed];
+    if (seedChars.length === 0) return [];
+    const head = seedChars[0] ?? '';
+    const seen = new Set<string>();
+    const items: Candidate[] = [];
+    const consider = (text: string, reading: string): void => {
+      const chars = [...text];
+      if (chars.length <= seedChars.length || !text.startsWith(seed) || seen.has(text)) return;
+      if (!/^[\p{Script=Han}]+$/u.test(text)) return;
+      if (!this.settings.emoji && hasEmoji(text)) return;
+      seen.add(text);
+      items.push({ text, reading, score: this.score(text, reading.split(' ')[0] ?? '') });
+    };
+    for (const entry of this.phrasesByHead.get(head) ?? []) consider(entry.text, entry.reading);
+    for (const item of this.custom) consider(item.text, item.reading);
+    items.sort((a, b) => b.score - a.score || a.text.localeCompare(b.text, 'zh-Hant'));
+    if (!this.settings.rareChars && this.big5.size > 0) {
+      const common = items.filter((item) => !isRareText(item.text, this.big5));
+      const rare = items.filter((item) => isRareText(item.text, this.big5));
+      return [...common, ...rare];
+    }
+    return items;
+  }
+
+  private ensurePhraseIndex(): void {
+    if (this.phraseIndexReady) return;
+    this.phrasesByHead = new Map();
+    this.phraseTexts = new Set();
+    const add = (raw: string, reading: string): void => {
+      const text = raw.startsWith('MACRO@') ? expandMacro(raw) : raw;
+      const chars = [...text];
+      if (chars.length < 2 || !/^[\p{Script=Han}]+$/u.test(text) || this.phraseTexts.has(text)) return;
+      this.phraseTexts.add(text);
+      const head = chars[0] ?? '';
+      const bucket = this.phrasesByHead.get(head) ?? [];
+      bucket.push({ text, reading: reading.replace(/-/g, ' ') });
+      this.phrasesByHead.set(head, bucket);
+    };
+    for (const [reading, texts] of Object.entries(this.data.phrasesExact)) {
+      for (const text of texts) add(text, reading);
+    }
+    this.phraseIndexReady = true;
   }
 
 }

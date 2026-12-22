@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace HsiaoHua {
@@ -35,12 +37,15 @@ class Dictionary {
   double SequenceScore(const std::string& prev, const std::string& text) const;
   double CharLogProb(const std::string& prev, const std::string& current) const;
   std::vector<Candidate> CandidatesFor(const std::vector<std::string>& readings, bool loose) const;
+  bool HasPhrase(const std::string& text) const;
+  std::vector<Candidate> Associate(const std::string& seed) const;
 
  private:
   bool HasEmoji(const std::string& text) const;
   bool IsRareText(const std::string& text) const;
   bool InBig5(const std::string& character) const;
   bool MatchesMarkedTones(const std::string& text, const std::vector<std::string>& readings, bool loose) const;
+  void EnsurePhraseIndex() const;
 
   std::unordered_map<std::string, std::vector<std::string>> charsExact_;
   std::unordered_map<std::string, std::vector<std::string>> charsToneless_;
@@ -50,6 +55,9 @@ class Dictionary {
   std::unordered_map<std::string, uint32_t> charFreq_;
   std::unordered_map<std::string, uint32_t> bigram_;
   std::unordered_map<std::string, std::string> heterophony_;
+  mutable bool phraseIndexReady_ = false;
+  mutable std::unordered_map<std::string, std::vector<std::pair<std::string, std::string>>> phrasesByHead_;
+  mutable std::unordered_set<std::string> phraseTexts_;
   std::unordered_map<std::string, int> userFreq_;
   std::unordered_map<std::string, int> personalFreq_;
   ImeSettings settings_;

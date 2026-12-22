@@ -31,6 +31,7 @@ struct ImeSettings {
   bool associationHabit = false;
   bool customHabit = false;
   bool phraseCandidates = true;
+  bool associationMenu = true;
   std::string inputFont = "Microsoft JhengHei UI";
   int mcbWeight = 40;
   int mineWeight = 60;

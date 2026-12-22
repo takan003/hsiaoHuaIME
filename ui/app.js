@@ -46,6 +46,11 @@ const HOTKEY_LABELS = [
 ];
 
 const UPDATE_NOTES = [
+  { at: '2026.12.22 22:02', text: '設定的選用字分頁改為選字/聯想，聯想詞可在這裡開關，預設開啟。' },
+  { at: '2026.12.22 21:20', text: '組字中按 ↑ 打開聯想詞，依游標前的單字或詞列出候選詞語，選取後補進目前組字。' },
+  { at: '2026.12.22 09:30', text: '詞庫對得上的常用詞語會優先套用，例如顯而易見、好意思，不再被拆成意見或好意司。' },
+  { at: '2026.12.22 07:10', text: '修正有標聲調時被其他聲調的詞蓋掉，以及短詞卡住後面常用詞。' },
+  { at: '2026.12.22 06:40', text: '已成詞的前文不再被後文改掉，並限制有標聲調時不可跨調配詞。' },
   { at: '2026.12.21 20:17', text: '設定選單的鍵盤改為系統設定，並可選擇輸入期間使用的字型。候選字改為選用字，待用字可在這裡開關。' },
   { at: '2026.12.21 19:22', text: '組字時會在後面以半透明字顯示加權後最常用的待用字，輕按 Ctrl 可直接套用。' },
   { at: '2026.12.21 19:15', text: '說明卡片改為公開版本、安裝版本、作者姓名與程式網址。安裝版本小於公開版本時，以紅字標示有新版。' },
@@ -271,6 +276,7 @@ function currentSettings() {
     associationHabit: document.querySelector('#associationHabit').checked,
     customHabit: document.querySelector('#customHabit').checked,
     phraseCandidates: document.querySelector('#phraseCandidates').checked,
+    associationMenu: document.querySelector('#associationMenu').checked,
     inputFont: document.querySelector('#inputFont').value || 'Microsoft JhengHei UI',
     mcbWeight: clampWeight(document.querySelector('#mcbWeight').value, 40),
     mineWeight: clampWeight(document.querySelector('#mineWeight').value, 60),
@@ -310,6 +316,7 @@ function fillSettings(data) {
   document.querySelector('#associationHabit').checked = Boolean(data.associationHabit);
   document.querySelector('#customHabit').checked = Boolean(data.customHabit);
   document.querySelector('#phraseCandidates').checked = data.phraseCandidates !== false;
+  document.querySelector('#associationMenu').checked = data.associationMenu !== false;
   const fontSelect = document.querySelector('#inputFont');
   const fontName = data.inputFont || 'Microsoft JhengHei UI';
   if (![...fontSelect.options].some((option) => option.value === fontName)) {
@@ -407,7 +414,7 @@ function versionNumber(value) {
 }
 
 function renderInstalledVersion(installed, newer) {
-  const text = versionNumber(installed) || '1.0.2';
+  const text = versionNumber(installed) || '1.0.3';
   document.querySelectorAll('.installed-version').forEach((node) => {
     node.replaceChildren(document.createTextNode(text));
     if (!newer) return;
@@ -441,7 +448,7 @@ async function checkLatestVersion() {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
-    renderInstalledVersion('1.0.2', false);
+    renderInstalledVersion('1.0.3', false);
     document.querySelectorAll('.version-download').forEach((row) => {
       row.hidden = true;
     });

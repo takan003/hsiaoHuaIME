@@ -177,6 +177,26 @@ std::string ReadClipboardUtf8() {
   return text;
 }
 
+constexpr UINT kSymbolPadKeyMessage = WM_APP + 41;
+
+bool DeferSymbolPadKey(DWORD vk, bool keyDown, bool keyUp) {
+  if (!g_activeService) return false;
+  const bool already = g_activeService->SymbolPadSwallowing(vk);
+  if (!g_activeService->ArmSymbolPadKey(vk, keyDown, keyUp)) return false;
+  // Inserting from inside the hook can fail the TSF edit session. Hide the key
+  // from Word now, then choose the symbol after the hook returns.
+  if (keyDown && !already) {
+    const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+    const LPARAM packed = (ctrl ? 1 : 0) | (alt ? 2 : 0);
+    HWND hwnd = g_activeService->SymbolPadHwnd();
+    if (!hwnd || !PostMessageW(hwnd, kSymbolPadKeyMessage, vk, packed)) {
+      g_activeService->ApplySymbolPadKey(vk, ctrl, alt);
+    }
+  }
+  return true;
+}
+
 LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HC_ACTION && g_activeService) {
     const bool keyUp = (lParam & 0x80000000) != 0;
@@ -192,6 +212,9 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
       const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
       if (wParam == VK_OEM_COMMA && ctrl && alt && !shift) g_activeService->ToggleSymbolTable();
     }
+    // Word still inserts the raw key after the TSF sink eats it. Returning
+    // nonzero here keeps that key out of the document.
+    if (DeferSymbolPadKey(static_cast<DWORD>(wParam), !keyUp, keyUp)) return 1;
   }
   return CallNextHookEx(nullptr, code, wParam, lParam);
 }
@@ -209,6 +232,9 @@ LRESULT CALLBACK LowLevelKeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
       } else if (keyDown) {
         g_activeService->NoteKeyDuringShift();
       }
+      // Word can insert the raw key even after the TSF sink eats it. Swallow the
+      // punctuation-pad key here so Word never sees "?" and then a second Zhuyin.
+      if ((keyDown || keyUp) && DeferSymbolPadKey(info->vkCode, keyDown, keyUp)) return 1;
     }
   }
   return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -373,6 +399,7 @@ STDMETHODIMP TextService::Deactivate() {
     delete symbols_;
     symbols_ = nullptr;
   }
+  swallowVk_ = 0;
   if (composition_) {
     composition_->Release();
     composition_ = nullptr;
@@ -506,6 +533,7 @@ void TextService::EnsureFocusContext() {
 STDMETHODIMP TextService::OnInitDocumentMgr(ITfDocumentMgr*) { return S_OK; }
 STDMETHODIMP TextService::OnUninitDocumentMgr(ITfDocumentMgr*) { return S_OK; }
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
+  swallowVk_ = 0;
   SetFocusContext(focus);
   return S_OK;
 }
@@ -531,6 +559,15 @@ KeyEvent TextService::TranslateKey(WPARAM wParam, LPARAM) const {
 
 bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, bool keyUp, bool apply) {
   if (!composer_) return false;
+  // A win10 symbol key closes the pad on the first key-down. The same physical
+  // press can still arrive again as auto-repeat, or after Shift is released, and
+  // would then be typed as Zhuyin. Hold that virtual key until its key-up.
+  if (swallowVk_ != 0 && static_cast<UINT>(wParam) == swallowVk_) {
+    // Some hosts only deliver the test key-up. Clear here so the next press of
+    // the same key can type again.
+    if (keyUp) swallowVk_ = 0;
+    return true;
+  }
   const KeyEvent event = TranslateKey(wParam, lParam);
   if (event.key.empty()) return false;
   if (keyUp) {
@@ -550,6 +587,11 @@ bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, b
   if (symbols_ && symbols_->IsOpen() && symbols_->Table() == "win10") {
     const std::string base = VkToKey(static_cast<UINT>(wParam), false);
     if (!apply) return symbols_->HandleKey(base, event.shift, event.ctrl, event.alt);
+    // Set this before inserting. The edit session can deliver the same key again
+    // before this call returns, and the pad is already closed by then.
+    if (!event.ctrl && !event.alt && (symbols_->Win10Chooses(base) || base == "Escape")) {
+      swallowVk_ = static_cast<UINT>(wParam);
+    }
     symbols_->HandleKey(base, event.shift, event.ctrl, event.alt);
     return true;
   }
@@ -666,6 +708,52 @@ void TextService::OnShiftKey(bool keyUp, WPARAM vk) {
   ToggleShiftTap();
 }
 
+bool TextService::EatSymbolPadKey(DWORD vk, bool keyDown, bool keyUp) {
+  if (vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT || vk == VK_CONTROL || vk == VK_LCONTROL ||
+      vk == VK_RCONTROL || vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU) {
+    return false;
+  }
+  if (swallowVk_ != 0 && vk == swallowVk_) {
+    if (keyUp) swallowVk_ = 0;
+    return true;
+  }
+  if (!keyDown || !symbols_ || !symbols_->IsOpen() || symbols_->Table() != "win10") return false;
+  const std::string base = VkToKey(static_cast<UINT>(vk), false);
+  if (base.empty()) return false;
+  const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+  const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+  if (!ctrl && !alt && (symbols_->Win10Chooses(base) || base == "Escape")) swallowVk_ = static_cast<UINT>(vk);
+  symbols_->HandleKey(base, false, ctrl, alt);
+  return true;
+}
+
+bool TextService::ArmSymbolPadKey(DWORD vk, bool keyDown, bool keyUp) {
+  if (vk == VK_SHIFT || vk == VK_LSHIFT || vk == VK_RSHIFT || vk == VK_CONTROL || vk == VK_LCONTROL ||
+      vk == VK_RCONTROL || vk == VK_MENU || vk == VK_LMENU || vk == VK_RMENU) {
+    return false;
+  }
+  const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+  const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+  // Ctrl+Alt+, opens the pad. Do not treat that comma as a symbol choice.
+  if (vk == VK_OEM_COMMA && ctrl && alt) return false;
+  if (swallowVk_ != 0 && vk == swallowVk_) {
+    if (keyUp) swallowVk_ = 0;
+    return true;
+  }
+  if (!keyDown || !symbols_ || !symbols_->IsOpen() || symbols_->Table() != "win10") return false;
+  const std::string base = VkToKey(static_cast<UINT>(vk), false);
+  if (base.empty()) return false;
+  swallowVk_ = static_cast<UINT>(vk);
+  return true;
+}
+
+void TextService::ApplySymbolPadKey(DWORD vk, bool ctrl, bool alt) {
+  if (!symbols_ || !symbols_->IsOpen() || symbols_->Table() != "win10") return;
+  const std::string base = VkToKey(static_cast<UINT>(vk), false);
+  if (base.empty()) return;
+  symbols_->HandleKey(base, false, ctrl, alt);
+}
+
 void TextService::ToggleSymbolTable() {
   if (!symbols_ || !composer_) return;
   const DWORD now = GetTickCount();
@@ -695,6 +783,7 @@ void TextService::ToggleSymbolTable() {
 }
 
 void TextService::InsertSymbol(const std::wstring& symbol) {
+  EnsureFocusContext();
   if (!composer_ || !focusContext_ || symbol.empty()) return;
   const ComposerState& state = composer_->InsertSymbol(WideToUtf8(symbol));
   RequestApply(focusContext_, state);
@@ -737,10 +826,15 @@ void TextService::RequestApply(ITfContext* context, const ComposerState& state) 
   auto* session = new EditSession(this, context, state);
   HRESULT sessionResult = S_OK;
   HRESULT hr = context->RequestEditSession(clientId_, session, TF_ES_SYNC | TF_ES_READWRITE, &sessionResult);
-  if (FAILED(hr)) {
-    context->RequestEditSession(clientId_, session, TF_ES_READWRITE | TF_ES_ASYNCDONTCARE, &sessionResult);
-  }
   session->Release();
+  // Word accepts the request but rejects a synchronous edit that does not come
+  // from the key event itself. The same insert succeeds when it is queued.
+  if (FAILED(hr) || FAILED(sessionResult)) {
+    auto* asyncSession = new EditSession(this, context, state);
+    HRESULT asyncResult = S_OK;
+    context->RequestEditSession(clientId_, asyncSession, TF_ES_READWRITE | TF_ES_ASYNCDONTCARE, &asyncResult);
+    asyncSession->Release();
+  }
 }
 
 HRESULT TextService::ApplyState(TfEditCookie cookie, ITfContext* context, const ComposerState& state) {

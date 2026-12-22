@@ -181,6 +181,7 @@ bool LoadSettings(ImeSettings& settings) {
   settings.associationHabit = JsonBool(json, "associationHabit", settings.associationHabit);
   settings.customHabit = JsonBool(json, "customHabit", settings.customHabit);
   settings.phraseCandidates = JsonBool(json, "phraseCandidates", settings.phraseCandidates);
+  settings.associationMenu = JsonBool(json, "associationMenu", settings.associationMenu);
   settings.inputFont = JsonString(json, "inputFont", settings.inputFont);
   if (settings.inputFont.empty()) settings.inputFont = "Microsoft JhengHei UI";
   settings.mcbWeight = ClampWeight(JsonInt(json, "mcbWeight", settings.mcbWeight), settings.mcbWeight);

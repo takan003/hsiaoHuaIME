@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <unordered_set>
 
 namespace HsiaoHua {
 namespace {
@@ -460,6 +461,67 @@ std::vector<Candidate> Dictionary::CandidatesFor(const std::vector<std::string>&
     }
   }
 
+  std::sort(items.begin(), items.end(), [](const Candidate& left, const Candidate& right) {
+    if (left.score != right.score) return left.score > right.score;
+    return CompareStringEx(L"zh-Hant", 0, Utf8ToWide(left.text).c_str(), -1, Utf8ToWide(right.text).c_str(), -1, nullptr,
+                           nullptr, 0) < CSTR_EQUAL;
+  });
+  if (!settings_.rareChars) {
+    std::stable_partition(items.begin(), items.end(), [&](const Candidate& item) { return !IsRareText(item.text); });
+  }
+  return items;
+}
+
+void Dictionary::EnsurePhraseIndex() const {
+  if (phraseIndexReady_) return;
+  phrasesByHead_.clear();
+  phraseTexts_.clear();
+  auto add = [&](const std::string& raw, const std::string& reading) {
+    const std::string text = raw.rfind("MACRO@", 0) == 0 ? ExpandMacro(raw) : raw;
+    const auto chars = Utf8Chars(text);
+    if (chars.size() < 2 || !IsHanOnly(text) || phraseTexts_.count(text)) return;
+    phraseTexts_.insert(text);
+    std::string normalized = reading;
+    for (char& ch : normalized) {
+      if (ch == '-') ch = ' ';
+    }
+    phrasesByHead_[chars.front()].push_back({text, normalized});
+  };
+  for (const auto& item : phrasesExact_) {
+    for (const auto& text : item.second) add(text, item.first);
+  }
+  phraseIndexReady_ = true;
+}
+
+bool Dictionary::HasPhrase(const std::string& text) const {
+  EnsurePhraseIndex();
+  if (phraseTexts_.count(text)) return true;
+  for (const auto& item : custom_) {
+    if (item.text == text) return true;
+  }
+  return false;
+}
+
+std::vector<Candidate> Dictionary::Associate(const std::string& seed) const {
+  EnsurePhraseIndex();
+  const auto seedChars = Utf8Chars(seed);
+  if (seedChars.empty()) return {};
+  std::vector<Candidate> items;
+  std::unordered_set<std::string> seen;
+  auto consider = [&](const std::string& text, const std::string& reading) {
+    const auto chars = Utf8Chars(text);
+    if (chars.size() <= seedChars.size() || text.rfind(seed, 0) != 0 || seen.count(text)) return;
+    if (!IsHanOnly(text)) return;
+    if (!settings_.emoji && HasEmoji(text)) return;
+    seen.insert(text);
+    const auto readingParts = SplitPhraseReading(reading);
+    items.push_back(Candidate{text, reading, Score(text, readingParts.empty() ? "" : readingParts.front())});
+  };
+  const auto bucket = phrasesByHead_.find(seedChars.front());
+  if (bucket != phrasesByHead_.end()) {
+    for (const auto& entry : bucket->second) consider(entry.first, entry.second);
+  }
+  for (const auto& item : custom_) consider(item.text, item.reading);
   std::sort(items.begin(), items.end(), [](const Candidate& left, const Candidate& right) {
     if (left.score != right.score) return left.score > right.score;
     return CompareStringEx(L"zh-Hant", 0, Utf8ToWide(left.text).c_str(), -1, Utf8ToWide(right.text).c_str(), -1, nullptr,

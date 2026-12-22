@@ -16,9 +16,11 @@ class SymbolWindow {
 
   void Show(const std::string& table, const RECT& anchor);
   void Hide();
+  HWND Hwnd() const { return hwnd_; }
   bool IsOpen() const { return hwnd_ && IsWindowVisible(hwnd_); }
   const std::string& Table() const { return table_; }
   bool HandleKey(const std::string& key, bool shift, bool ctrl, bool alt);
+  bool Win10Chooses(const std::string& key) const;
   void Choose(const std::wstring& symbol);
 
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);

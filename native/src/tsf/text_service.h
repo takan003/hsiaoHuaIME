@@ -51,6 +51,11 @@ class TextService : public ITfTextInputProcessorEx,
   void InsertSymbol(const std::wstring& symbol);
   void SendSymbolEdit(const std::string& action);
   void ToggleSymbolTable();
+  bool EatSymbolPadKey(DWORD vk, bool keyDown, bool keyUp);
+  bool ArmSymbolPadKey(DWORD vk, bool keyDown, bool keyUp);
+  bool SymbolPadSwallowing(DWORD vk) const { return swallowVk_ != 0 && swallowVk_ == vk; }
+  void ApplySymbolPadKey(DWORD vk, bool ctrl, bool alt);
+  HWND SymbolPadHwnd() const { return symbols_ ? symbols_->Hwnd() : nullptr; }
   void OnShiftKey(bool keyUp, WPARAM vk);
   bool LowLevelHookActive() const { return lowLevelHook_ != nullptr; }
   void NoteKeyDuringShift();
@@ -98,6 +103,7 @@ class TextService : public ITfTextInputProcessorEx,
   HHOOK keyboardHook_ = nullptr;
   HHOOK lowLevelHook_ = nullptr;
   DWORD lastSymbolToggle_ = 0;
+  UINT swallowVk_ = 0;
   DWORD lastShiftRelease_ = 0;
   bool shiftDown_ = false;
   bool otherKeyDuringShift_ = false;

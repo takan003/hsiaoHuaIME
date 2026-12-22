@@ -259,6 +259,10 @@ const wchar_t* SymbolWindow::Win10Symbol(const std::string& key) const {
   return nullptr;
 }
 
+bool SymbolWindow::Win10Chooses(const std::string& key) const {
+  return table_ == "win10" && Win10Symbol(key) != nullptr;
+}
+
 void SymbolWindow::Choose(const std::wstring& symbol) {
   if (owner_ && !symbol.empty()) owner_->InsertSymbol(symbol);
   if (table_ != "win11") Hide();
@@ -516,6 +520,11 @@ LRESULT CALLBACK SymbolWindow::WndProc(HWND hwnd, UINT message, WPARAM wParam, L
       return 0;
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
+    case WM_APP + 41:
+      if (self->owner_) {
+        self->owner_->ApplySymbolPadKey(static_cast<DWORD>(wParam), (lParam & 1) != 0, (lParam & 2) != 0);
+      }
+      return 0;
     default:
       return DefWindowProcW(hwnd, message, wParam, lParam);
   }

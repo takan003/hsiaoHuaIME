@@ -230,6 +230,7 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
     }
     if (key == "ArrowUp" || key == "PageUp") {
       if (candidatesOpen_) MoveCandidate(-1);
+      else if (key == "ArrowUp") OpenAssociations();
       Refresh();
       return state_;
     }
@@ -298,6 +299,7 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
   }
   if (key == "ArrowUp" || key == "PageUp") {
     if (candidatesOpen_) MoveCandidate(-1);
+    else if (key == "ArrowUp") OpenAssociations();
     Refresh();
     return state_;
   }
@@ -388,6 +390,11 @@ void Composer::ChooseCandidate(int index) {
   dict_->ReloadUserData();
   if (index < 0 || index >= static_cast<int>(candidates_.size())) return;
   const Candidate chosen = candidates_[static_cast<size_t>(index)];
+  if (associationOpen_) {
+    ApplyAssociation(chosen);
+    Refresh();
+    return;
+  }
   if (punctuationOpen_) {
     punctuationOpen_ = false;
     candidatesOpen_ = false;
@@ -539,8 +546,7 @@ bool Composer::HandleCandidateKeys(const std::string& key) {
     return true;
   }
   if (punctuationOpen_) return true;
-  candidatesOpen_ = false;
-  candidates_.clear();
+  CloseCandidates();
   return false;
 }
 
@@ -910,6 +916,8 @@ void Composer::OpenCandidates() {
   candidatesOpen_ = !candidates_.empty();
   candidateIndex_ = 0;
   punctuationOpen_ = false;
+  associationOpen_ = false;
+  associationSeed_.clear();
 }
 
 void Composer::ApplyOrdinalDi() {
@@ -939,8 +947,93 @@ void Composer::PlaceReadingOnFirstPage() {
   candidates_.insert(candidates_.begin() + static_cast<std::ptrdiff_t>(index), item);
 }
 
+void Composer::OpenAssociations() {
+  if (!dict_->Settings().associationMenu) return;
+  if (!current_.Empty()) FinalizeCurrent(true);
+  if (caret_ <= 0 || slots_.empty()) return;
+  const std::string seed = AssociationSeedBeforeCaret();
+  if (seed.empty()) return;
+  auto items = dict_->Associate(seed);
+  if (items.empty()) return;
+  associationSeed_ = seed;
+  associationOpen_ = true;
+  candidates_.clear();
+  for (auto item : items) {
+    item.start = caret_;
+    candidates_.push_back(std::move(item));
+  }
+  candidateIndex_ = 0;
+  candidatesOpen_ = true;
+  punctuationOpen_ = false;
+}
+
+std::string Composer::AssociationSeedBeforeCaret() const {
+  std::string before;
+  for (int i = 0; i < caret_ && i < static_cast<int>(slots_.size()); ++i) before += slots_[static_cast<size_t>(i)].text;
+  const auto chars = Utf8Chars(before);
+  int start = static_cast<int>(chars.size());
+  while (start > 0 && IsHanChar(chars[static_cast<size_t>(start - 1)])) start -= 1;
+  if (start >= static_cast<int>(chars.size())) return {};
+  const int hanCount = static_cast<int>(chars.size()) - start;
+  const int limit = std::min(9, hanCount);
+  for (int len = limit; len >= 2; --len) {
+    std::string word;
+    for (int i = static_cast<int>(chars.size()) - len; i < static_cast<int>(chars.size()); ++i) {
+      word += chars[static_cast<size_t>(i)];
+    }
+    if (dict_->HasPhrase(word) && !dict_->Associate(word).empty()) return word;
+  }
+  return chars.back();
+}
+
+void Composer::LockSeedSlots(const std::string& seed) {
+  int remaining = static_cast<int>(Utf8Chars(seed).size());
+  for (int i = caret_ - 1; i >= 0 && remaining > 0; --i) {
+    Slot& slot = slots_[static_cast<size_t>(i)];
+    slot.locked = true;
+    remaining -= static_cast<int>(Utf8Chars(slot.text).size());
+  }
+}
+
+void Composer::ApplyAssociation(const Candidate& chosen) {
+  const std::string seed = associationSeed_;
+  CloseCandidates();
+  if (seed.empty() || chosen.text.rfind(seed, 0) != 0) return;
+  const auto seedChars = Utf8Chars(seed);
+  const auto phraseChars = Utf8Chars(chosen.text);
+  if (phraseChars.size() <= seedChars.size()) return;
+  std::vector<std::string> readings;
+  std::string current;
+  for (char ch : chosen.reading) {
+    if (ch == ' ' || ch == '-') {
+      if (!current.empty()) readings.push_back(current);
+      current.clear();
+    } else {
+      current.push_back(ch);
+    }
+  }
+  if (!current.empty()) readings.push_back(current);
+  LockSeedSlots(seed);
+  for (size_t i = seedChars.size(); i < phraseChars.size(); ++i) {
+    Slot slot;
+    const std::string reading = i < readings.size() ? readings[i] : "";
+    for (const auto& symbol : Utf8Chars(reading)) slot.builder.Accept(symbol);
+    slot.text = phraseChars[i];
+    slot.locked = true;
+    slot.fromPhrase = true;
+    slots_.insert(slots_.begin() + caret_, slot);
+    caret_ += 1;
+  }
+  dict_->Learn(chosen.text);
+  dict_->Remember(chosen.reading, chosen.text);
+  ConvertUnlocked();
+  cursor_ = TargetIndex();
+}
+
 void Composer::OpenPunctuation() {
   punctuationOpen_ = true;
+  associationOpen_ = false;
+  associationSeed_.clear();
   candidatesOpen_ = true;
   candidateIndex_ = 0;
   candidates_.clear();
@@ -1110,6 +1203,8 @@ bool Composer::IsComposing() const { return !slots_.empty() || !current_.Empty()
 void Composer::CloseCandidates() {
   candidatesOpen_ = false;
   punctuationOpen_ = false;
+  associationOpen_ = false;
+  associationSeed_.clear();
   candidates_.clear();
   candidateIndex_ = 0;
 }

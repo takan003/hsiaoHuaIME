@@ -15,9 +15,13 @@
 
       <main>
         <section id="about" class="panel">
-          <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
-          <h1>小花輸入法</h1>
-          <p class="english">HSIAO HUA IME</p>
+          <div class="brand">
+            <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
+            <div class="brand-text">
+              <h1>小花輸入法</h1>
+              <p class="english">HSIAO HUA IME</p>
+            </div>
+          </div>
           <div class="about-actions">
             <button class="about-action" type="button" data-url="https://takan003.duckdns.org/hsiaoHuaIME">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 3.2-6.4A2 2 0 0 1 12 3.5c.8 0 1.5.7 1.5 1.6V9H19a2 2 0 0 1 2 2.3l-1.1 7A2 2 0 0 1 18 20H7"/></svg>
@@ -39,7 +43,7 @@
             </div>
             <div>
               <dt>安裝版本</dt>
-              <dd class="installed-version">1.0.2</dd>
+              <dd class="installed-version">1.0.3</dd>
             </div>
             <div>
               <dt>作者姓名</dt>
@@ -52,6 +56,9 @@
           </dl>
           <p class="version-download" hidden>
             <button class="link" type="button">下載新版安裝檔</button>
+          </p>
+          <p class="feedback-invite">
+            <button class="feedback-link" type="button" data-url="https://takan003.duckdns.org/hsiaoHuaIME">歡迎大家多多提供體驗回饋與功能建議，讓它越來越好~</button>
           </p>
           <div class="card updates">
             <p class="label">更新資訊</p>
@@ -66,14 +73,18 @@
             <button type="button" class="tab active" data-tab="about" role="tab" aria-selected="true">說明</button>
             <button type="button" class="tab" data-tab="keyboard" role="tab" aria-selected="false">系統設定</button>
             <button type="button" class="tab" data-tab="hotkeys" role="tab" aria-selected="false">熱鍵/符號</button>
-            <button type="button" class="tab" data-tab="candidates" role="tab" aria-selected="false">選用字</button>
+            <button type="button" class="tab" data-tab="candidates" role="tab" aria-selected="false">選字/聯想</button>
             <button type="button" class="tab" data-tab="phrases" role="tab" aria-selected="false">詞語</button>
           </div>
 
           <div class="tab-panel about-embed" data-panel="about">
-            <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
-            <h1>小花輸入法</h1>
-            <p class="english">HSIAO HUA IME</p>
+            <div class="brand">
+              <img class="logo" src="./logo-flower.png" alt="小花輸入法" />
+              <div class="brand-text">
+                <h1>小花輸入法</h1>
+                <p class="english">HSIAO HUA IME</p>
+              </div>
+            </div>
             <div class="about-actions">
               <button class="about-action" type="button" data-url="https://takan003.duckdns.org/hsiaoHuaIME">
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11v9H4a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1h3zm0 0 3.2-6.4A2 2 0 0 1 12 3.5c.8 0 1.5.7 1.5 1.6V9H19a2 2 0 0 1 2 2.3l-1.1 7A2 2 0 0 1 18 20H7"/></svg>
@@ -95,7 +106,7 @@
               </div>
               <div>
                 <dt>安裝版本</dt>
-                <dd class="installed-version">1.0.2</dd>
+                <dd class="installed-version">1.0.3</dd>
               </div>
               <div>
                 <dt>作者姓名</dt>
@@ -108,6 +119,9 @@
             </dl>
             <p class="version-download" hidden>
               <button class="link" type="button">下載新版安裝檔</button>
+            </p>
+            <p class="feedback-invite">
+              <button class="feedback-link" type="button" data-url="https://takan003.duckdns.org/hsiaoHuaIME">歡迎大家多多提供體驗回饋與功能建議，讓它越來越好~</button>
             </p>
             <div class="card updates">
               <p class="label">更新資訊</p>
@@ -164,7 +178,8 @@
               <p class="note">這裡只改熱鍵。點一下熱鍵，再按下新的組合。Esc 取消。不適合自訂的按鍵維持固定。</p>
               <ul class="hotkeys" id="hotkeyList"></ul>
               <ul class="hotkeys">
-                <li><span>↑ ↓</span><span>同一頁選字</span></li>
+                <li><span>↑</span><span>組字中打開聯想詞；選單打開後同一頁往上選</span></li>
+                <li><span>↓</span><span>打開候選字；選單打開後同一頁往下選</span></li>
                 <li><span>← →</span><span>上一頁、下一頁</span></li>
                 <li><span>空白鍵、PageDown</span><span>下一頁</span></li>
                 <li><span>PageUp</span><span>上一頁</span></li>
@@ -189,6 +204,11 @@
             <div class="card">
               <p class="label">候選字習慣</p>
               <label class="check"><input id="candidateHabit" type="checkbox" /> 啟用慣用往前排序</label>
+            </div>
+            <div class="card">
+              <p class="label">聯想詞</p>
+              <label class="check"><input id="associationMenu" type="checkbox" /> 啟用聯想詞</label>
+              <p class="note">打開後，組字中按 ↑，依游標前的單字或詞列出候選詞語，依詞頻表排序。選取後會把後面的字補進目前組字。</p>
             </div>
           </div>
 

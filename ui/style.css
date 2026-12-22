@@ -63,12 +63,25 @@ main { padding: 4px 16px 14px; }
 
 .panel { text-align: center; }
 
+.brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 2px 0 8px;
+}
+
 .logo {
   width: 48px;
   height: 48px;
-  margin: 2px auto 8px;
+  margin: 0;
   display: block;
   object-fit: contain;
+  flex: 0 0 auto;
+}
+
+.brand-text {
+  text-align: left;
 }
 
 h1 {
@@ -80,7 +93,7 @@ h1 {
 }
 
 .english {
-  margin: 2px 0 8px;
+  margin: 2px 0 0;
   color: var(--accent);
   letter-spacing: 0.12em;
   font-size: 12px;
@@ -163,6 +176,25 @@ dd { margin: 0; }
   white-space: normal;
 }
 
+.feedback-invite {
+  margin: 10px 0 0;
+  text-align: center;
+}
+
+.feedback-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #0b57d0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.feedback-link:hover { color: #0842a0; }
+
 .card {
   margin-top: 4px;
   padding: 10px 12px;
@@ -197,6 +229,9 @@ dd { margin: 0; }
 
 .settings h1,
 .settings .english { text-align: center; }
+
+.brand-text h1,
+.brand-text .english { text-align: left; }
 
 .settings .card { margin-top: 8px; }
 
@@ -293,7 +328,7 @@ dd { margin: 0; }
 }
 
 .about-embed h1,
-.about-embed .english { text-align: center; }
+.about-embed .english { text-align: left; }
 
 .settings,
 .tabs,
