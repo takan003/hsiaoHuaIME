@@ -580,7 +580,7 @@ export class Composer {
             .filter((item) => [...item.text].length === len && /^[\p{Script=Han}]+$/u.test(item.text))
             .slice(0, 12);
           const fallback = readings
-            .map((reading, offset) => this.dict.lookupChars(reading, span[offset]?.loose).find((text) => /^\p{Script=Han}$/u.test(text)) ?? reading)
+            .map((reading, offset) => this.dict.candidatesFor([reading], span[offset]?.loose).find((item) => /^\p{Script=Han}$/u.test(item.text))?.text ?? reading)
             .join('');
           const texts = options.length ? options.map((item) => item.text) : [fallback];
           // Prefer the primary char after a phrase only when this syllable cannot
@@ -606,8 +606,8 @@ export class Composer {
               score:
                 state.score +
                 this.contextScore(state.lastChar, text, i + len) +
-                0.18 * this.dict.score(text, readings[0] ?? '') +
-                (fromDictionary ? 2.5 * (len - 1) : 0) +
+                0.18 * this.dict.scoreForConversion(text, readings[0] ?? '') +
+                (fromDictionary ? 12 * (len - 1) : 0) +
                 keepPhrase +
                 (primary && text === primary ? 8 : 0),
               prevPos: i,

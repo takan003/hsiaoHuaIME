@@ -376,7 +376,7 @@ std::vector<std::string> Dictionary::LookupPhrases(const std::vector<std::string
   return matched;
 }
 
-double Dictionary::Score(const std::string& text, const std::string& reading) const {
+double Dictionary::ScoreForConversion(const std::string& text, const std::string& reading) const {
   const auto freq = freq_.find(text);
   const uint32_t rawFreq = freq == freq_.end() ? 0 : freq->second;
   const auto personal = personalFreq_.find(text);
@@ -387,6 +387,14 @@ double Dictionary::Score(const std::string& text, const std::string& reading) co
   const auto hetero = heterophony_.find(text);
   if (!reading.empty() && hetero != heterophony_.end() && hetero->second == reading) score += 0.35;
   if (text.rfind("MACRO@", 0) == 0) score += 0.8;
+  for (const auto& phrase : custom_) {
+    if (phrase.text == text) score += 1.2;
+  }
+  return score;
+}
+
+double Dictionary::Score(const std::string& text, const std::string& reading) const {
+  double score = ScoreForConversion(text, reading);
   if (settings_.candidateHabit) {
     const auto bucket = habits_.chars.find(reading);
     if (bucket != habits_.chars.end()) {
@@ -401,9 +409,6 @@ double Dictionary::Score(const std::string& text, const std::string& reading) co
   if (settings_.customHabit) {
     const auto hit = habits_.custom.find(text);
     if (hit != habits_.custom.end()) score += hit->second * 4;
-  }
-  for (const auto& phrase : custom_) {
-    if (phrase.text == text) score += 1.2;
   }
   return score;
 }

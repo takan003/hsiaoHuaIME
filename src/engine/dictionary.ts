@@ -155,15 +155,30 @@ export class Dictionary {
   }
 
   score(text: string, reading = ''): number {
+    return this.baseScore(text, reading) + this.habitScore(text, reading);
+  }
+
+  // Conversion must follow dictionary phrases and frequency. Habit boosts stay
+  // on the candidate menu so a few uses of 意見 cannot block 顯而易見.
+  scoreForConversion(text: string, reading = ''): number {
+    return this.baseScore(text, reading);
+  }
+
+  private baseScore(text: string, reading = ''): number {
     const raw = text.startsWith('MACRO@') ? text : text;
     const user = this.userFreq.get(text) ?? this.userFreq.get(raw) ?? 0;
     let score = Math.log((this.blendedFreq(text, raw) + 1) / this.totalFreq) + user / 12;
     if (reading && this.data.heterophony[text] === reading) score += 0.35;
     if (raw.startsWith('MACRO@')) score += 0.8;
+    if (this.custom.some((item) => item.text === text)) score += 1.2;
+    return score;
+  }
+
+  private habitScore(text: string, reading = ''): number {
+    let score = 0;
     if (this.settings.candidateHabit) score += (this.habits.chars[reading]?.[text] ?? 0) * 4;
     if (this.settings.associationHabit) score += (this.habits.phrases[text] ?? 0) * 4;
     if (this.settings.customHabit) score += (this.habits.custom[text] ?? 0) * 4;
-    if (this.custom.some((item) => item.text === text)) score += 1.2;
     return score;
   }
 

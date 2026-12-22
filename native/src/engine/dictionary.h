@@ -31,6 +31,7 @@ class Dictionary {
   std::vector<std::string> LookupChars(const std::string& reading, bool loose) const;
   std::vector<std::string> LookupPhrases(const std::vector<std::string>& readings, bool loose) const;
   double Score(const std::string& text, const std::string& reading) const;
+  double ScoreForConversion(const std::string& text, const std::string& reading) const;
   double SequenceScore(const std::string& prev, const std::string& text) const;
   double CharLogProb(const std::string& prev, const std::string& current) const;
   std::vector<Candidate> CandidatesFor(const std::vector<std::string>& readings, bool loose) const;

@@ -564,6 +564,29 @@ test('marked first tone does not match second-tone phrase 閒遊', () => {
   assert.equal(dict.candidatesFor(['ㄧㄡ', 'ㄒㄧㄢ'], false).some((item) => item.text === '優閒'), false);
 });
 
+test('dictionary idiom 顯而易見 is applied instead of 意見', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward', associationHabit: true }, emptyHabits(), []);
+  // 有 + 顯而易見 + 得常用詞
+  type(composer, ['u', '.', '3', 'v', 'u', '0', '3', '-', '6', 'u', '4', 'r', 'u', '0', '4']);
+  assert.equal(composer.getState().converted, '有顯而易見');
+  const alone = new Composer(dict);
+  alone.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(alone, ['v', 'u', '0', '3', '-', '6', 'u', '4', 'r', 'u', '0', '4']);
+  assert.equal(alone.getState().converted, '顯而易見');
+});
+
+test('mid-frequency idioms are preferred over shorter homophones', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(composer, ['y', '4', 'b', '0', '6', '-', '6', 'b', '0', '6']);
+  assert.equal(composer.getState().converted, '自然而然');
+  const idiom = new Composer(dict);
+  idiom.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(idiom, ['1', 'j', '4', 'd', 'k', '3', 'x', 'u', '3', 'm', '4']);
+  assert.equal(idiom.getState().converted, '不可理喻');
+});
+
 test('shorter phrase 好意 can grow into 好意思', () => {
   const composer = new Composer(dict);
   composer.configure({ ...DEFAULT_SETTINGS, association: 'forward' }, emptyHabits(), []);

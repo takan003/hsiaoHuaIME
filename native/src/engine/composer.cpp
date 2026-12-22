@@ -728,8 +728,14 @@ void Composer::ConvertRange() {
           std::string fallback;
           for (int offset = 0; offset < len; ++offset) {
             const Slot& slot = slots_[static_cast<size_t>(i + offset)];
-            fallback += FirstHanOrSelf(dict_->LookupChars(readings[static_cast<size_t>(offset)], slot.loose),
-                                       readings[static_cast<size_t>(offset)]);
+            std::string chosen = readings[static_cast<size_t>(offset)];
+            for (const auto& item : dict_->CandidatesFor({readings[static_cast<size_t>(offset)]}, slot.loose)) {
+              if (IsHanOnly(item.text) && Utf8Chars(item.text).size() == 1) {
+                chosen = item.text;
+                break;
+              }
+            }
+            fallback += chosen;
           }
           texts.push_back(fallback);
         }
@@ -760,8 +766,8 @@ void Composer::ConvertRange() {
           const double keepPhrase = fromDictionary && len > 1 && text == previousText ? 1.5 : 0.0;
           PathState next;
           next.score = state.score + ContextScore(state.lastChar, text, i + len) +
-                       0.18 * dict_->Score(text, readings.empty() ? "" : readings[0]) +
-                       (fromDictionary ? 2.5 * (len - 1) : 0.0) + keepPhrase +
+                       0.18 * dict_->ScoreForConversion(text, readings.empty() ? "" : readings[0]) +
+                       (fromDictionary ? 12.0 * (len - 1) : 0.0) + keepPhrase +
                        (!primary.empty() && text == primary ? 8.0 : 0.0);
           next.prevPos = i;
           next.prevChar = state.lastChar;

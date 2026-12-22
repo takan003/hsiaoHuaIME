@@ -4,7 +4,7 @@ Windows 注音輸入法。
 
 ## 安裝
 
-1. 執行 `HsiaoHuaIME-1.0.1-setup.exe`。也可以解開 `HsiaoHuaIME-1.0.1.zip` 後執行 `install.bat`。
+1. 執行 `HsiaoHuaIME-1.0.2-setup.exe`。也可以解開 `HsiaoHuaIME-1.0.2.zip` 後執行 `install.bat`。
 2. 安裝檔沒有微軟的公開程式碼簽章。若出現 SmartScreen「Windows 已保護您的電腦」，請按「其他資訊」，再按「仍要執行」。
 3. 允許系統管理員權限。
 4. 安裝完成後，用 Win + Space 切換到「小花輸入法」。
@@ -51,7 +51,7 @@ Windows 11 的標點符號表：
 ## 說明與贊助
 
 - 公開版本：GitHub Release
-- 安裝版本：2026.12.22 version 1.0.1
+- 安裝版本：2026.12.22 version 1.0.2
 - 作者姓名：張家誠 (Chang, Chia-Cheng)
 - 程式網址：https://github.com/takan003/hsiaoHuaIME
 - 按讚：https://takan003.duckdns.org/hsiaoHuaIME

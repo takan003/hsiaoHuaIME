@@ -407,7 +407,7 @@ function versionNumber(value) {
 }
 
 function renderInstalledVersion(installed, newer) {
-  const text = versionNumber(installed) || '1.0.1';
+  const text = versionNumber(installed) || '1.0.2';
   document.querySelectorAll('.installed-version').forEach((node) => {
     node.replaceChildren(document.createTextNode(text));
     if (!newer) return;
@@ -441,7 +441,7 @@ async function checkLatestVersion() {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
-    renderInstalledVersion('1.0.1', false);
+    renderInstalledVersion('1.0.2', false);
     document.querySelectorAll('.version-download').forEach((row) => {
       row.hidden = true;
     });
