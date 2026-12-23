@@ -2,6 +2,7 @@
 
 #include "engine/utf8.h"
 #include "guids.h"
+#include "ime_ui.h"
 
 #include <algorithm>
 #include <mutex>
@@ -201,10 +202,10 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HC_ACTION && g_activeService) {
     const bool keyUp = (lParam & 0x80000000) != 0;
     if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-      // The low-level hook already sees Shift before it is queued. Handling it
-      // again here toggles twice when the key-up is processed before the queued
-      // key-down, and the mode stays where it was.
-      if (!g_activeService->LowLevelHookActive()) g_activeService->OnShiftKey(keyUp, wParam);
+      // The low-level hook usually sees Shift first. Some hosts, including
+      // Excel and Word, never finish that toggle, so the queued key is still
+      // handled. OnShiftKey drops the duplicate release.
+      g_activeService->OnShiftKey(keyUp, wParam);
     } else if (!keyUp) {
       g_activeService->NoteKeyDuringShift();
       const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
@@ -219,6 +220,14 @@ LRESULT CALLBACK KeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
   return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
+bool SettingsHotkeyWindow() {
+  HWND hwnd = GetForegroundWindow();
+  if (!hwnd) return false;
+  wchar_t title[32] = {};
+  GetWindowTextW(hwnd, title, 32);
+  return wcscmp(title, L"小花輸入法設定") == 0;
+}
+
 LRESULT CALLBACK LowLevelKeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
   if (code == HC_ACTION && g_activeService) {
     const auto* info = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
@@ -228,9 +237,16 @@ LRESULT CALLBACK LowLevelKeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
       const bool keyUp = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
       const bool keyDown = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
       if (info->vkCode == VK_SHIFT || info->vkCode == VK_LSHIFT || info->vkCode == VK_RSHIFT) {
-        if (keyDown || keyUp) g_activeService->OnShiftKey(keyUp, info->vkCode);
+        if (keyDown || keyUp) g_activeService->OnShiftKey(keyUp, info->vkCode, true);
       } else if (keyDown) {
         g_activeService->NoteKeyDuringShift();
+      }
+      // Windows keeps Ctrl+Space and Shift+Space as IME hotkeys, so those
+      // key-downs never reach the text service. Handle the configured chord here.
+      // The settings window still needs the key so a new chord can be recorded.
+      if ((keyDown || keyUp) && info->vkCode == VK_SPACE && g_activeService->HandleSpaceHotkey(keyDown, keyUp) &&
+          !SettingsHotkeyWindow()) {
+        return 1;
       }
       // Word can insert the raw key even after the TSF sink eats it. Swallow the
       // punctuation-pad key here so Word never sees "?" and then a second Zhuyin.
@@ -271,6 +287,7 @@ std::string VkToKey(UINT vk, bool shift) {
     case VK_OEM_7: return shift ? "\"" : "'";
     case VK_SPACE: return " ";
     case VK_BACK: return "Backspace";
+    case VK_DELETE: return "Delete";
     case VK_RETURN: return "Enter";
     case VK_ESCAPE: return "Escape";
     case VK_INSERT: return "Insert";
@@ -400,6 +417,7 @@ STDMETHODIMP TextService::Deactivate() {
     symbols_ = nullptr;
   }
   swallowVk_ = 0;
+  HideModeToast();
   if (composition_) {
     composition_->Release();
     composition_ = nullptr;
@@ -612,7 +630,10 @@ bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, b
   if (!apply) return true;
   const bool wasFullWidth = composer_->FullWidth();
   const ComposerState state = composer_->HandleKey(event);
-  if (composer_->FullWidth() != wasFullWidth) RefreshLangBar();
+  if (composer_->FullWidth() != wasFullWidth) {
+    RefreshLangBar();
+    ShowModeToast(composer_->FullWidth() ? L"全形" : L"半形");
+  }
   RequestApply(context, state);
   return true;
 }
@@ -620,7 +641,7 @@ bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, b
 STDMETHODIMP TextService::OnTestKeyDown(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) {
   if (!eaten) return E_INVALIDARG;
   if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-    if (!LowLevelHookActive()) OnShiftKey(false, wParam);
+    OnShiftKey(false, wParam);
     *eaten = FALSE;
     return S_OK;
   }
@@ -639,9 +660,9 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* context, WPARAM wParam, LPARAM l
 STDMETHODIMP TextService::OnTestKeyUp(ITfContext* context, WPARAM wParam, LPARAM lParam, BOOL* eaten) {
   if (!eaten) return E_INVALIDARG;
   if (wParam == VK_SHIFT || wParam == VK_LSHIFT || wParam == VK_RSHIFT) {
-    // Search can drop Shift before the thread hook. The low-level hook still sees
-    // it. If that hook is unavailable, the TSF key-up is the remaining path.
-    if (!LowLevelHookActive()) OnShiftKey(true, wParam);
+    // Excel, Word, and similar hosts can miss the low-level Shift toggle.
+    // The TSF key-up still arrives, and a duplicate release is ignored.
+    OnShiftKey(true, wParam);
   }
   *eaten = HandleKey(context, wParam, lParam, true, false) ? TRUE : FALSE;
   return S_OK;
@@ -678,12 +699,54 @@ void TextService::ToggleShiftTap() {
   ToggleInputMode();
 }
 
-void TextService::OnShiftKey(bool keyUp, WPARAM vk) {
-  // Shift is not eaten, so the thread hook and the TSF key sink can both see the
-  // same press. Handle each physical tap once. A key-up with no matching key-down
-  // is still a tap: search hosts sometimes drop the key-down. Do not invent a new
-  // key-down for that key-up, or the same tap toggles twice and the mode stays put.
+bool TextService::HandleSpaceHotkey(bool keyDown, bool keyUp) {
+  if (keyUp) {
+    if (!spaceHotkeyDown_) return false;
+    spaceHotkeyDown_ = false;
+    return true;
+  }
+  if (!keyDown || !composer_) return false;
+  if (spaceHotkeyDown_) return true;
+  const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+  const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+  const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
+  if (alt || (!ctrl && !shift)) return false;
+  if (Dictionary* dict = SharedDictionary()) dict->ReloadUserData();
+  KeyEvent event;
+  event.key = "Space";
+  event.ctrl = ctrl;
+  event.shift = shift;
+  event.alt = alt;
+  if (!composer_->Consumes(event)) return false;
+  spaceHotkeyDown_ = true;
+  EnsureFocusContext();
+  const bool wasFullWidth = composer_->FullWidth();
+  const ComposerState state = composer_->HandleKey(event);
+  if (composer_->FullWidth() != wasFullWidth) {
+    RefreshLangBar();
+    ShowModeToast(composer_->FullWidth() ? L"全形" : L"半形");
+  }
+  if (focusContext_) RequestApply(focusContext_, state);
+  SyncConversionMode();
+  RefreshLangBar();
+  return true;
+}
+
+void TextService::OnShiftKey(bool keyUp, WPARAM vk, bool lowLevel) {
+  // Shift is not eaten, so the low-level hook, the thread hook, and the TSF key
+  // sink can all see the same press. Handle each physical tap once. A key-up
+  // with no matching key-down is still a tap: search hosts sometimes drop the
+  // key-down. Do not invent a new key-down for that key-up, or the same tap
+  // toggles twice and the mode stays put.
   if (!keyUp) {
+    if (!lowLevel) {
+      // The low-level hook can finish the tap before this queued key-down runs.
+      // By then Shift is already up, so this is the same press, not a new one.
+      const bool held = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0 ||
+                        (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0 ||
+                        (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
+      if (!held) return;
+    }
     if (!shiftDown_) {
       shiftDown_ = true;
       otherKeyDuringShift_ = false;

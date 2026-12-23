@@ -97,9 +97,12 @@ STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
 STDMETHODIMP LangBarButton::GetIcon(HICON* icon) {
   if (!icon) return E_INVALIDARG;
   const bool english = owner_ && owner_->IsEnglishMode();
+  const bool fullWidth = owner_ && owner_->IsFullWidth();
   const int size = GetSystemMetrics(SM_CXSMICON);
-  *icon = static_cast<HICON>(LoadImageW(ModuleInstance(), MAKEINTRESOURCEW(english ? IDI_MODE_EN : IDI_MODE_ZH),
-                                        IMAGE_ICON, size, size, LR_DEFAULTCOLOR));
+  const int resourceId = english ? (fullWidth ? IDI_MODE_EN_FULL : IDI_MODE_EN_HALF)
+                                 : (fullWidth ? IDI_MODE_ZH_FULL : IDI_MODE_ZH_HALF);
+  *icon = static_cast<HICON>(LoadImageW(ModuleInstance(), MAKEINTRESOURCEW(resourceId), IMAGE_ICON, size, size,
+                                        LR_DEFAULTCOLOR));
   return *icon ? S_OK : E_FAIL;
 }
 

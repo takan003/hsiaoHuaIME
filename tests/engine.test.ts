@@ -3,7 +3,7 @@ import test from 'node:test';
 import { Composer } from '../src/engine/composer.js';
 import { loadDictionaryFromDisk } from '../src/engine/load-node.js';
 import { mapKey } from '../src/engine/layout.js';
-import { DEFAULT_SETTINGS, emptyHabits } from '../src/engine/settings.js';
+import { DEFAULT_SETTINGS, emptyHabits, normalizeChord } from '../src/engine/settings.js';
 import { SyllableBuilder } from '../src/engine/bopomofo.js';
 
 const dict = loadDictionaryFromDisk();
@@ -102,6 +102,26 @@ test('keeps 與 when the right context needs it', () => {
   assert.equal(composer.getState().converted, '關於');
 });
 
+test('delete removes the character after the caret and stays gone', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3', 'c', 'l', '3']);
+  assert.equal(composer.getState().converted, '你好');
+  composer.handleKey({ key: 'Home' });
+  composer.handleKey({ key: 'Delete' });
+  const afterDelete = composer.getState();
+  assert.equal(afterDelete.converted, '好');
+  assert.equal(afterDelete.composition, '好');
+  composer.handleKey({ key: 'Delete' });
+  assert.equal(composer.getState().composition, '');
+});
+
+test('delete at the end of the composition leaves the text unchanged', () => {
+  const composer = new Composer(dict);
+  type(composer, ['s', 'u', '3']);
+  composer.handleKey({ key: 'Delete' });
+  assert.equal(composer.getState().converted, '你');
+});
+
 test('backspace deletes converted characters instead of restoring zhuyin', () => {
   const composer = new Composer(dict);
   type(composer, ['s', 'u', '3', 'c', 'l', '3']);
@@ -183,6 +203,18 @@ test('shift space toggles fullwidth letters', () => {
   const half = composer.handleKey({ key: 'b' });
   assert.equal(half.commit, 'b');
   assert.equal(half.fullWidth, false);
+});
+
+test('shift punctuation hotkey matches the unshifted key', () => {
+  assert.equal(normalizeChord('Shift+<'), 'Shift+,');
+  assert.equal(normalizeChord('Shift+:'), 'Shift+;');
+  const composer = new Composer(dict);
+  composer.configure({
+    ...DEFAULT_SETTINGS,
+    symbolHotkeys: [{ chord: 'Shift+<', symbol: '，' }],
+  }, { chars: {}, phrases: {}, custom: {} }, []);
+  const state = composer.handleKey({ key: '<', shift: true });
+  assert.equal(state.commit, '，');
 });
 
 test('releasing shift after shift backspace keeps Chinese mode', () => {
@@ -463,7 +495,7 @@ test('emoji and rare characters follow candidate settings', () => {
   if (rareAt >= 0) assert.ok(rareAt > commonAt);
 });
 
-test('candidate habit prefers the character the user chose', () => {
+test('candidate habit prefers the character the user chose in candidates', () => {
   const habits = emptyHabits();
   const composer = new Composer(dict);
   composer.configure({ ...DEFAULT_SETTINGS, candidateHabit: true, association: 'off' }, habits, []);
@@ -479,9 +511,24 @@ test('candidate habit prefers the character the user chose', () => {
   again.configure({ ...DEFAULT_SETTINGS, candidateHabit: true, association: 'off' }, habits, []);
   again.handleKey({ key: 'u' });
   again.handleKey({ key: '3' });
-  assert.equal(again.getState().composition, '已');
   again.handleKey({ key: 'ArrowDown' });
   assert.equal(again.getState().candidates[0]?.text, '已');
+});
+
+test('candidate habit does not rewrite converted text and flip back inside a phrase', () => {
+  const habits = emptyHabits();
+  habits.chars['ㄊㄚ'] = { 它: 4, 他: 3 };
+  const composer = new Composer(dict);
+  composer.configure({
+    ...DEFAULT_SETTINGS,
+    candidateHabit: true,
+    association: 'forward-then-backward',
+    associationHabit: true,
+  }, habits, []);
+  type(composer, ['w', '8', 'y', '9', '4']);
+  const state = composer.getState();
+  assert.equal(state.converted, '他在');
+  assert.equal(state.composition, '他在');
 });
 
 test('phrase candidates can be hidden from the candidate menu', () => {
@@ -652,7 +699,7 @@ test('di becomes 第 before numerals', () => {
     [],
   );
   type(composer, ['2', 'u', '4']);
-  assert.equal(composer.getState().converted, '弟');
+  assert.equal(composer.getState().converted, '的');
   composer.handleKey({ key: '1', literal: true });
   assert.equal(composer.getState().composition, '第1');
   composer.handleKey({ key: 'Home' });

@@ -56,8 +56,8 @@ class TextService : public ITfTextInputProcessorEx,
   bool SymbolPadSwallowing(DWORD vk) const { return swallowVk_ != 0 && swallowVk_ == vk; }
   void ApplySymbolPadKey(DWORD vk, bool ctrl, bool alt);
   HWND SymbolPadHwnd() const { return symbols_ ? symbols_->Hwnd() : nullptr; }
-  void OnShiftKey(bool keyUp, WPARAM vk);
-  bool LowLevelHookActive() const { return lowLevelHook_ != nullptr; }
+  void OnShiftKey(bool keyUp, WPARAM vk, bool lowLevel = false);
+  bool HandleSpaceHotkey(bool keyDown, bool keyUp);
   void NoteKeyDuringShift();
   void ToggleInputMode();
   bool IsEnglishMode() const;
@@ -107,6 +107,7 @@ class TextService : public ITfTextInputProcessorEx,
   DWORD lastShiftRelease_ = 0;
   bool shiftDown_ = false;
   bool otherKeyDuringShift_ = false;
+  bool spaceHotkeyDown_ = false;
   bool endingComposition_ = false;
   Composer* composer_ = nullptr;
   CandidateWindow* candidates_ = nullptr;

@@ -229,22 +229,6 @@ void Dictionary::Remember(const std::string& reading, const std::string& text) {
   if (settings_.candidateHabit || settings_.associationHabit || settings_.customHabit) SaveHabits(habits_);
 }
 
-std::string Dictionary::PreferredChar(const std::string& reading) const {
-  if (!settings_.candidateHabit) return {};
-  const auto bucket = habits_.chars.find(reading);
-  if (bucket == habits_.chars.end()) return {};
-  std::string best;
-  int count = 0;
-  for (const auto& item : bucket->second) {
-    if (Utf8Chars(item.first).size() != 1 || item.second < count) continue;
-    if (item.second > count || (item.second == count && item.first < best)) {
-      best = item.first;
-      count = item.second;
-    }
-  }
-  return best;
-}
-
 bool Dictionary::HasEmoji(const std::string& text) const {
   for (const auto& character : Utf8Chars(text)) {
     const std::wstring wide = Utf8ToWide(character);

@@ -4,7 +4,7 @@ Windows 注音輸入法。
 
 ## 安裝
 
-1. 執行 `HsiaoHuaIME-1.0.3-setup.exe`。也可以解開 `HsiaoHuaIME-1.0.3.zip` 後執行 `install.bat`。
+1. 執行 `HsiaoHuaIME-1.0.4-setup.exe`。也可以解開 `HsiaoHuaIME-1.0.4.zip` 後執行 `install.bat`。
 2. 安裝檔沒有微軟的公開程式碼簽章。若出現 SmartScreen「Windows 已保護您的電腦」，請按「其他資訊」，再按「仍要執行」。
 3. 允許系統管理員權限。
 4. 安裝完成後，用 Win + Space 切換到「小花輸入法」。
@@ -26,7 +26,7 @@ Windows 注音輸入法。
 - 候選字可開關 emoji 與生難字
 - 個人詞頻與自訂常用詞語，可匯出後拿到另一台電腦匯入
 - 常用標點可用熱鍵直接送出，熱鍵與符號組合也可匯出、匯入
-- 輕按 Shift 切換中文與英文；Shift + Space 切換全形與半形
+- 輕按 Shift 切換中文與英文；Shift + Space 切換全形與半形，語言列圖示會顯示目前全半形狀態並在切換時短暫提示
 - 右鍵工作列的「中」可開啟設定與說明
 
 ## 致敬 Windows 標點符號
@@ -52,7 +52,7 @@ Windows 11 的標點符號表：
 ## 說明與贊助
 
 - 公開版本：GitHub Release
-- 安裝版本：2026.12.22 version 1.0.3
+- 安裝版本：2026.12.23 version 1.0.4
 - 作者姓名：張家誠 (Chang, Chia-Cheng)
 - 程式網址：https://github.com/takan003/hsiaoHuaIME
 - 按讚：https://takan003.duckdns.org/hsiaoHuaIME

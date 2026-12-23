@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const vendor = join(root, 'data', 'vendor', 'mcbopomofo');
+const extraDir = join(root, 'data', 'extra');
 const outDir = join(root, 'data', 'compiled');
 const TONE_MARKS = /[ˊˇˋ˙ˉ]/g;
 
@@ -13,6 +14,51 @@ function readLines(name) {
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith('#'));
+}
+
+function readExtraLines(name) {
+  const file = join(extraDir, name);
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .map((text, index) => ({ text: text.trim(), line: index + 1 }))
+    .filter((item) => item.text && !item.text.startsWith('#'));
+}
+
+function overlayError(name, line, message) {
+  throw new Error(`data/extra/${name}:${line}: ${message}`);
+}
+
+const removedPhrases = new Set();
+for (const { text, line } of readExtraLines('remove.txt')) {
+  if (/\s/.test(text)) overlayError('remove.txt', line, '每行只能填一個詞語');
+  removedPhrases.add(text);
+}
+
+const extraPhrases = [];
+for (const { text, line } of readExtraLines('phrases.txt')) {
+  const parts = text.split(/\s+/);
+  const phrase = parts[0] ?? '';
+  const readings = parts.slice(1);
+  if (!phrase || readings.length < 2) {
+    overlayError('phrases.txt', line, '格式應為「詞語 讀音1 讀音2 ...」，且至少要有兩個音節');
+  }
+  if (removedPhrases.has(phrase)) continue;
+  extraPhrases.push({ phrase, readings });
+}
+
+const extraFreq = [];
+for (const { text, line } of readExtraLines('phrase.occ.txt')) {
+  const match = text.match(/^(.+)\s+(\S+)$/);
+  if (!match) overlayError('phrase.occ.txt', line, '格式應為「詞語 次數」');
+  const phrase = match[1].trim();
+  const rawCount = match[2];
+  const count = Number(rawCount);
+  if (!phrase || !/^\d+$/.test(rawCount) || !Number.isSafeInteger(count) || count < 0 || count > 0xffffffff) {
+    overlayError('phrase.occ.txt', line, '次數必須是 0 到 4294967295 的整數');
+  }
+  if (removedPhrases.has(phrase)) continue;
+  extraFreq.push({ phrase, count });
 }
 
 function toneless(reading) {
@@ -43,7 +89,7 @@ for (const line of readLines('BPMFMappings.txt')) {
   const parts = line.split(/\s+/);
   const phrase = parts[0];
   const readings = parts.slice(1);
-  if (!phrase || readings.length < 2) continue;
+  if (!phrase || readings.length < 2 || removedPhrases.has(phrase)) continue;
   const exact = readings.join('-');
   const loose = readings.map(toneless).join('-');
   pushUnique(phrasesExact, exact, phrase);
@@ -54,7 +100,7 @@ for (const line of readLines('Symbols.txt')) {
   const parts = line.split(/\s+/);
   const symbol = parts[0];
   const reading = parts[1];
-  if (!symbol || !reading) continue;
+  if (!symbol || !reading || removedPhrases.has(symbol)) continue;
   const syllables = reading.split('-').filter(Boolean);
   if (syllables.length === 1) {
     pushUnique(charsExact, syllables[0], symbol);
@@ -65,15 +111,22 @@ for (const line of readLines('Symbols.txt')) {
   }
 }
 
+for (const { phrase, readings } of extraPhrases) {
+  pushUnique(phrasesExact, readings.join('-'), phrase);
+  pushUnique(phrasesToneless, readings.map(toneless).join('-'), phrase);
+}
+
 const freq = {};
 for (const line of readLines('phrase.occ')) {
   const idx = line.lastIndexOf(' ');
   if (idx <= 0) continue;
   const phrase = line.slice(0, idx);
   const count = Number(line.slice(idx + 1));
-  if (!phrase || !Number.isFinite(count)) continue;
+  if (!phrase || removedPhrases.has(phrase) || !Number.isFinite(count)) continue;
   freq[phrase] = count;
 }
+
+for (const { phrase, count } of extraFreq) freq[phrase] = count;
 
 const heterophony = {};
 for (const line of readLines('heterophony1.list')) {
@@ -111,7 +164,11 @@ for (const line of readLines('BPMFBase.txt')) {
 
 for (const line of readLines('BPMFMappings.txt')) {
   const phrase = line.split(/\s+/)[0];
-  if (!phrase) continue;
+  if (!phrase || removedPhrases.has(phrase)) continue;
+  addPhraseLm(phrase, Math.max(freq[phrase] ?? 0, 1));
+}
+
+for (const { phrase } of extraPhrases) {
   addPhraseLm(phrase, Math.max(freq[phrase] ?? 0, 1));
 }
 
@@ -137,7 +194,7 @@ foreach ($range in $ranges) {
 
 const dict = {
   version: 2,
-  source: 'McBopomofo BPMFBase/BPMFMappings/phrase.occ/Symbols/heterophony1',
+  source: 'McBopomofo BPMFBase/BPMFMappings/phrase.occ/Symbols/heterophony1 + hsiaoHua data/extra',
   charsExact: Object.fromEntries(charsExact),
   charsToneless: Object.fromEntries(charsToneless),
   phrasesExact: Object.fromEntries(phrasesExact),
@@ -153,4 +210,7 @@ mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, 'dict.json'), JSON.stringify(dict));
 console.log(
   `compiled dict: ${charsExact.size} readings, ${phrasesExact.size} phrase keys, ${Object.keys(freq).length} frequencies`,
+);
+console.log(
+  `hsiaoHua overlay: ${extraPhrases.length} phrases added, ${extraFreq.length} frequencies set, ${removedPhrases.size} phrases removed`,
 );

@@ -137,7 +137,7 @@ if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $dest 'ui\runtime\�
 if (-not (Test-Path -LiteralPath $icon)) { $icon = Join-Path $dest 'HsiaoHuaTSF.dll' }
 $uninstallCmd = "powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File `"$(Join-Path $dest 'uninstall.ps1')`""
 Set-ItemProperty -Path $uninstallKey -Name DisplayName -Value '小花輸入法'
-Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '1.0.3'
+Set-ItemProperty -Path $uninstallKey -Name DisplayVersion -Value '1.0.4'
 Set-ItemProperty -Path $uninstallKey -Name Publisher -Value '小花輸入法'
 Set-ItemProperty -Path $uninstallKey -Name InstallLocation -Value $dest
 Set-ItemProperty -Path $uninstallKey -Name DisplayIcon -Value $icon

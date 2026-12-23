@@ -12,6 +12,13 @@ let hotkeys = {};
 let symbolHotkeys = [];
 let listeningHotkey = '';
 let listenShift = false;
+let heldCtrl = false;
+let heldShift = false;
+let heldAlt = false;
+let latchedCtrl = false;
+let latchedShift = false;
+let latchedAlt = false;
+let shiftCommitTimer = 0;
 
 const DEFAULT_HOTKEYS = {
   toggleMode: 'Shift',
@@ -46,6 +53,11 @@ const HOTKEY_LABELS = [
 ];
 
 const UPDATE_NOTES = [
+  { at: '2026.12.23 22:06', text: '修正候選字習慣會讓組字中的字前後跳動，例如「他」暫時變成「它」又變回來；慣用現在只影響候選順序。' },
+  { at: '2026.12.23 21:45', text: '語言列圖示改為中／英搭配半形／全形四種狀態，切換全形與半形時會在右下角短暫顯示提示。' },
+  { at: '2026.12.23 21:20', text: '新增小花自家詞庫增補／覆蓋層，並內建「小計」，一般安裝後即可直接使用。' },
+  { at: '2026.12.23 14:53', text: '組字期間按 Delete 會刪掉游標後面的字，不會再跳回來。' },
+  { at: '2026.12.23 13:40', text: '修正熱鍵設定：Ctrl 組合可以重新指定，Shift 組合與 Shift+空白全形切換會實際生效。' },
   { at: '2026.12.22 22:02', text: '設定的選用字分頁改為選字/聯想，聯想詞可在這裡開關，預設開啟。' },
   { at: '2026.12.22 21:20', text: '組字中按 ↑ 打開聯想詞，依游標前的單字或詞列出候選詞語，選取後補進目前組字。' },
   { at: '2026.12.22 09:30', text: '詞庫對得上的常用詞語會優先套用，例如顯而易見、好意思，不再被拆成意見或好意司。' },
@@ -69,11 +81,18 @@ const UPDATE_NOTES = [
 
 const UPDATE_VISIBLE_COUNT = 5;
 
+const SHIFTED_KEYS = {
+  '!': '1', '@': '2', '#': '3', $: '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0',
+  _: '-', '+': '=', '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`',
+};
+
 function normalizeChord(chord) {
   const parts = String(chord).split('+').filter(Boolean);
   if (!parts.length) return chord;
-  const key = parts.pop();
-  return [...parts, key.length === 1 ? key.toLowerCase() : key].join('+');
+  let key = parts.pop();
+  if (key.length === 1) key = key.toLowerCase();
+  if (parts.includes('Shift')) key = SHIFTED_KEYS[key] || key;
+  return [...parts, key].join('+');
 }
 
 function normalizeHotkeys(value) {
@@ -111,15 +130,104 @@ function chordTaken(chord, except) {
   return '';
 }
 
+const CODE_KEYS = {
+  Space: 'Space',
+  Backspace: 'Backspace',
+  Enter: 'Enter',
+  Tab: 'Tab',
+  Escape: 'Escape',
+  Backquote: '`',
+  Minus: '-',
+  Equal: '=',
+  BracketLeft: '[',
+  BracketRight: ']',
+  Backslash: '\\',
+  Semicolon: ';',
+  Quote: "'",
+  Comma: ',',
+  Period: '.',
+  Slash: '/',
+  ArrowUp: 'ArrowUp',
+  ArrowDown: 'ArrowDown',
+  ArrowLeft: 'ArrowLeft',
+  ArrowRight: 'ArrowRight',
+  PageUp: 'PageUp',
+  PageDown: 'PageDown',
+  Home: 'Home',
+  End: 'End',
+  Insert: 'Insert',
+  Delete: 'Delete',
+};
+
+function keyFromCode(code) {
+  if (!code) return '';
+  if (CODE_KEYS[code]) return CODE_KEYS[code];
+  if (code.startsWith('Key') && code.length === 4) return code.slice(3).toLowerCase();
+  if (code.startsWith('Digit') && code.length === 6) return code.slice(5);
+  if (code.startsWith('Numpad') && code.length === 7 && code[6] >= '0' && code[6] <= '9') return code.slice(6);
+  return '';
+}
+
+function keyFromEvent(event) {
+  const raw = event.key === ' ' ? 'Space' : event.key;
+  if (raw && raw !== 'Process' && raw !== 'Unidentified' && raw !== 'Dead') return raw;
+  return keyFromCode(event.code);
+}
+
 function chordFromEvent(event) {
   const parts = [];
-  if (event.ctrlKey) parts.push('Ctrl');
-  if (event.shiftKey) parts.push('Shift');
-  if (event.altKey) parts.push('Alt');
-  let key = event.key === ' ' ? 'Space' : event.key;
-  if (key.length === 1) key = key.toLowerCase();
+  if (event.ctrlKey || heldCtrl || latchedCtrl) parts.push('Ctrl');
+  if (event.shiftKey || heldShift || latchedShift) parts.push('Shift');
+  if (event.altKey || heldAlt || latchedAlt) parts.push('Alt');
+  let key = keyFromEvent(event);
+  if (!key || key === 'Process' || key === 'Unidentified' || key === 'Dead') return '';
+  if (key === 'Control' || key === 'Shift' || key === 'Alt' || key === 'Meta') return '';
   parts.push(key);
-  return parts.join('+');
+  return normalizeChord(parts.join('+'));
+}
+
+function clearShiftCommit() {
+  if (!shiftCommitTimer) return;
+  clearTimeout(shiftCommitTimer);
+  shiftCommitTimer = 0;
+}
+
+function beginHotkeyListen(id) {
+  clearShiftCommit();
+  listeningHotkey = id;
+  listenShift = false;
+  latchedCtrl = heldCtrl;
+  latchedShift = heldShift;
+  latchedAlt = heldAlt;
+}
+
+function finishHotkey(chord) {
+  clearShiftCommit();
+  chord = chord ? normalizeChord(chord) : '';
+  if (!listeningHotkey || !chord) return false;
+  const taken = chordTaken(chord, listeningHotkey);
+  const status = listeningHotkey.startsWith('symbol:') ? '#symbolHotkeyStatus' : '#hotkeyStatus';
+  if (taken) {
+    document.querySelector(status).textContent = '這個熱鍵已經用在其他功能';
+    return false;
+  }
+  if (listeningHotkey.startsWith('symbol:')) {
+    const index = Number(listeningHotkey.slice('symbol:'.length));
+    if (symbolHotkeys[index]) symbolHotkeys[index].chord = chord;
+  } else {
+    hotkeys[listeningHotkey] = chord;
+  }
+  listeningHotkey = '';
+  listenShift = false;
+  latchedCtrl = false;
+  latchedShift = false;
+  latchedAlt = false;
+  document.querySelector('#hotkeyStatus').textContent = '';
+  document.querySelector('#symbolHotkeyStatus').textContent = '';
+  renderHotkeys();
+  saveHotkeys();
+  fitWindow();
+  return true;
 }
 
 function renderHotkeys() {
@@ -134,8 +242,7 @@ function renderHotkeys() {
     button.textContent = listeningHotkey === id ? '請按新的熱鍵' : hotkeys[id];
     if (listeningHotkey === id) button.classList.add('listening');
     button.addEventListener('click', () => {
-      listeningHotkey = id;
-      listenShift = false;
+      beginHotkeyListen(id);
       document.querySelector('#hotkeyStatus').textContent = '';
       renderHotkeys();
       fitWindow();
@@ -160,8 +267,7 @@ function renderSymbolHotkeys() {
     button.textContent = listeningHotkey === listenId ? '請按新的熱鍵' : (entry.chord || '設定熱鍵');
     if (listeningHotkey === listenId) button.classList.add('listening');
     button.addEventListener('click', () => {
-      listeningHotkey = listenId;
-      listenShift = false;
+      beginHotkeyListen(listenId);
       document.querySelector('#symbolHotkeyStatus').textContent = '';
       renderHotkeys();
       fitWindow();
@@ -414,7 +520,7 @@ function versionNumber(value) {
 }
 
 function renderInstalledVersion(installed, newer) {
-  const text = versionNumber(installed) || '1.0.3';
+  const text = versionNumber(installed) || '1.0.4';
   document.querySelectorAll('.installed-version').forEach((node) => {
     node.replaceChildren(document.createTextNode(text));
     if (!newer) return;
@@ -448,7 +554,7 @@ async function checkLatestVersion() {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
-    renderInstalledVersion('1.0.3', false);
+    renderInstalledVersion('1.0.4', false);
     document.querySelectorAll('.version-download').forEach((row) => {
       row.hidden = true;
     });
@@ -594,16 +700,28 @@ document.querySelector('#symbolHotkeyImport').addEventListener('click', async ()
 });
 document.querySelector('#symbolHotkeyAdd').addEventListener('click', () => {
   symbolHotkeys.push({ chord: '', symbol: '' });
-  listeningHotkey = `symbol:${symbolHotkeys.length - 1}`;
-  listenShift = false;
+  beginHotkeyListen(`symbol:${symbolHotkeys.length - 1}`);
   document.querySelector('#symbolHotkeyStatus').textContent = '請按下新的熱鍵，再填入符號';
   renderHotkeys();
   fitWindow();
 });
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'Control') {
+    heldCtrl = true;
+    if (listeningHotkey) latchedCtrl = true;
+  }
+  if (event.key === 'Shift') {
+    heldShift = true;
+    if (listeningHotkey) latchedShift = true;
+  }
+  if (event.key === 'Alt') {
+    heldAlt = true;
+    if (listeningHotkey) latchedAlt = true;
+  }
   if (!listeningHotkey) return;
   event.preventDefault();
-  if (event.key === 'Escape') {
+  if (event.key === 'Escape' || event.code === 'Escape') {
+    clearShiftCommit();
     listeningHotkey = '';
     listenShift = false;
     renderHotkeys();
@@ -616,46 +734,30 @@ window.addEventListener('keydown', (event) => {
   }
   if (event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return;
   listenShift = false;
-  const chord = chordFromEvent(event);
-  const taken = chordTaken(chord, listeningHotkey);
-  const status = listeningHotkey.startsWith('symbol:') ? '#symbolHotkeyStatus' : '#hotkeyStatus';
-  if (taken) {
-    document.querySelector(status).textContent = '這個熱鍵已經用在其他功能';
-    return;
-  }
-  if (listeningHotkey.startsWith('symbol:')) {
-    const index = Number(listeningHotkey.slice('symbol:'.length));
-    if (symbolHotkeys[index]) symbolHotkeys[index].chord = chord;
-  } else {
-    hotkeys[listeningHotkey] = chord;
-  }
-  listeningHotkey = '';
-  document.querySelector('#hotkeyStatus').textContent = '';
-  document.querySelector('#symbolHotkeyStatus').textContent = '';
-  renderHotkeys();
-  saveHotkeys();
-  fitWindow();
+  clearShiftCommit();
+  finishHotkey(chordFromEvent(event));
 });
 window.addEventListener('keyup', (event) => {
-  if (!listeningHotkey || event.key !== 'Shift' || !listenShift) return;
-  listenShift = false;
-  const taken = chordTaken('Shift', listeningHotkey);
-  const status = listeningHotkey.startsWith('symbol:') ? '#symbolHotkeyStatus' : '#hotkeyStatus';
-  if (taken) {
-    document.querySelector(status).textContent = '這個熱鍵已經用在其他功能';
+  if (event.key === 'Control') heldCtrl = false;
+  if (event.key === 'Shift') heldShift = false;
+  if (event.key === 'Alt') heldAlt = false;
+  if (!listeningHotkey) return;
+  if (event.key === 'Shift' && listenShift) {
+    // Shift+Space can release Shift before Space arrives. Wait briefly so the
+    // chord is not saved as a bare Shift tap.
+    clearShiftCommit();
+    shiftCommitTimer = setTimeout(() => {
+      shiftCommitTimer = 0;
+      if (listeningHotkey && listenShift) finishHotkey('Shift');
+    }, 80);
     return;
   }
-  if (listeningHotkey.startsWith('symbol:')) {
-    const index = Number(listeningHotkey.slice('symbol:'.length));
-    if (symbolHotkeys[index]) symbolHotkeys[index].chord = 'Shift';
-  } else {
-    hotkeys[listeningHotkey] = 'Shift';
-  }
-  listeningHotkey = '';
-  document.querySelector('#hotkeyStatus').textContent = '';
-  renderHotkeys();
-  saveHotkeys();
-  fitWindow();
+  if (event.key === 'Control' || event.key === 'Alt' || event.key === 'Meta') return;
+  // The IME eats key-down for Zhuyin keys and for Ctrl/Shift+Space, so the
+  // settings window often sees only the key-up.
+  listenShift = false;
+  const chord = chordFromEvent(event);
+  if (chord) finishHotkey(chord);
 });
 document.querySelector('#freqImport').addEventListener('click', async () => {
   const result = await window.hsiaoHua.importFreq();

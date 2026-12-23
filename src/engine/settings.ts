@@ -94,12 +94,18 @@ export function normalizeHotkeys(value: Partial<ImeHotkeys> | undefined): ImeHot
   return next;
 }
 
+const SHIFTED_KEYS: Record<string, string> = {
+  '!': '1', '@': '2', '#': '3', $: '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9', ')': '0',
+  _: '-', '+': '=', '{': '[', '}': ']', '|': '\\', ':': ';', '"': "'", '<': ',', '>': '.', '?': '/', '~': '`',
+};
+
 export function normalizeChord(chord: string): string {
   const parts = chord.split('+').filter(Boolean);
   if (!parts.length) return chord;
-  const key = parts.pop() ?? '';
-  const normalized = key.length === 1 ? key.toLowerCase() : key;
-  return [...parts, normalized].join('+');
+  let key = parts.pop() ?? '';
+  if (key.length === 1) key = key.toLowerCase();
+  if (parts.includes('Shift')) key = SHIFTED_KEYS[key] ?? key;
+  return [...parts, key].join('+');
 }
 
 export function chordOf(event: { key: string; shift?: boolean; ctrl?: boolean; alt?: boolean }): string {
@@ -110,7 +116,7 @@ export function chordOf(event: { key: string; shift?: boolean; ctrl?: boolean; a
   let key = event.key === ' ' ? 'Space' : event.key;
   if (key.length === 1) key = key.toLowerCase();
   parts.push(key);
-  return parts.join('+');
+  return normalizeChord(parts.join('+'));
 }
 
 export function normalizeSymbolHotkeys(value: unknown, legacy?: Record<string, unknown>): SymbolHotkey[] {

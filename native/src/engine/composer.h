@@ -71,7 +71,6 @@ class Composer {
   void ConvertUnlocked();
   void ConvertRange();
   double ContextScore(const std::string& prev, const std::string& text, int end) const;
-  void ApplyCharacterHabit();
   void OpenCandidates();
   void OpenAssociations();
   void ApplyAssociation(const Candidate& chosen);
@@ -86,6 +85,7 @@ class Composer {
   void MoveCursorTo(int position);
   void RestoreAllReadings();
   void Backspace(bool restoreReading);
+  void DeleteForward();
   void InsertLiteral(const std::string& text);
   void InsertOrCommit(const std::string& text);
   int TargetIndex() const;

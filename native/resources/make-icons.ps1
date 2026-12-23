@@ -73,15 +73,13 @@ function New-IconImages([scriptblock]$draw) {
   return $images
 }
 
-function Draw-CenteredGlyph($graphics, [int]$size, [string]$glyph, [System.Drawing.Color]$color, [float]$scale) {
-  $fontSize = [Math]::Max(9, [int]($size * $scale))
-  if ($size -le 20) { $fontSize = [Math]::Max(11, $size - 3) }
+function Draw-CenteredGlyph($graphics, [System.Drawing.RectangleF]$rect, [string]$glyph, [System.Drawing.Color]$color, [float]$fontSize) {
   $font = New-Object System.Drawing.Font 'Microsoft JhengHei UI', $fontSize, ([System.Drawing.FontStyle]::Bold), ([System.Drawing.GraphicsUnit]::Pixel)
   $format = New-Object System.Drawing.StringFormat
   $format.Alignment = [System.Drawing.StringAlignment]::Center
   $format.LineAlignment = [System.Drawing.StringAlignment]::Center
+  $format.FormatFlags = [System.Drawing.StringFormatFlags]::NoClip
   $brush = New-Object System.Drawing.SolidBrush $color
-  $rect = New-Object System.Drawing.RectangleF 0, 0, $size, $size
   $graphics.DrawString($glyph, $font, $brush, $rect, $format)
   $brush.Dispose()
   $font.Dispose()
@@ -113,25 +111,49 @@ $brand = New-IconImages {
   $graphics.DrawImage($logo, (New-Object System.Drawing.Rectangle 0, 0, $size, $size), $logoSrc, [System.Drawing.GraphicsUnit]::Pixel)
 }
 
-function New-ModeIcon([string]$glyph) {
+function New-ModeIcon([string]$glyph, [bool]$fullWidth) {
   return New-IconImages {
     param($graphics, $size)
-    $outline = [System.Drawing.Color]::FromArgb(160, 0, 0, 0)
+    $pad = [Math]::Max(1, [int][Math]::Round($size * 0.05))
+    $badge = [Math]::Max(5, [int][Math]::Round($size * 0.36))
+    $glyphArea = [Math]::Max(8, $size - ($pad * 2) - [int][Math]::Round($badge * 0.55))
+    $glyphSize = [Math]::Max(10, [Math]::Min($glyphArea, [int][Math]::Round($glyphArea * 0.98)))
+    $glyphRect = New-Object System.Drawing.RectangleF $pad, $pad, $glyphArea, $glyphArea
+    $outline = [System.Drawing.Color]::FromArgb(170, 0, 0, 0)
     foreach ($dx in @(-1, 0, 1)) {
       foreach ($dy in @(-1, 0, 1)) {
         if ($dx -eq 0 -and $dy -eq 0) { continue }
         $graphics.TranslateTransform($dx, $dy)
-        Draw-CenteredGlyph $graphics $size $glyph $outline 0.78
+        Draw-CenteredGlyph $graphics $glyphRect $glyph $outline $glyphSize
         $graphics.ResetTransform()
       }
     }
-    Draw-CenteredGlyph $graphics $size $glyph ([System.Drawing.Color]::White) 0.78
+    Draw-CenteredGlyph $graphics $glyphRect $glyph ([System.Drawing.Color]::White) $glyphSize
+
+    $bx = $size - $pad - $badge
+    $by = $size - $pad - $badge
+    $border = [Math]::Max(1, [int][Math]::Round($size / 32.0))
+    $dark = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(240, 24, 24, 24))
+    $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
+    $graphics.FillRectangle($dark, $bx, $by, $badge, $badge)
+    $inner = $badge - ($border * 2)
+    if ($inner -lt 1) { $inner = 1 }
+    if ($fullWidth) {
+      $graphics.FillRectangle($white, $bx + $border, $by + $border, $inner, $inner)
+    } else {
+      $half = [Math]::Max(1, [int][Math]::Floor($inner / 2.0))
+      $graphics.FillRectangle($white, $bx + $border, $by + $border, $half, $inner)
+    }
+    $dark.Dispose()
+    $white.Dispose()
   }
 }
 
 Write-Ico (Join-Path $outDir 'brand.ico') $brand
-Write-Ico (Join-Path $outDir 'mode-zh.ico') (New-ModeIcon '中')
-Write-Ico (Join-Path $outDir 'mode-en.ico') (New-ModeIcon '英')
+Write-Ico (Join-Path $outDir 'mode-zh-half.ico') (New-ModeIcon '中' $false)
+Write-Ico (Join-Path $outDir 'mode-zh-full.ico') (New-ModeIcon '中' $true)
+Write-Ico (Join-Path $outDir 'mode-en-half.ico') (New-ModeIcon '英' $false)
+Write-Ico (Join-Path $outDir 'mode-en-full.ico') (New-ModeIcon '英' $true)
 $logo.Dispose()
 
 Write-Host "icons ready: $outDir"

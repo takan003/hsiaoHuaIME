@@ -207,6 +207,10 @@ export class Composer {
         this.backspace(false);
         return this.getState();
       }
+      if (key === 'Delete') {
+        this.deleteForward();
+        return this.getState();
+      }
       if (key === 'Enter') {
         this.commitComposition(true);
         return this.getState();
@@ -256,6 +260,10 @@ export class Composer {
     }
     if (key === 'Backspace') {
       this.backspace(false);
+      return this.getState();
+    }
+    if (key === 'Delete') {
+      this.deleteForward();
       return this.getState();
     }
     if (key === 'Enter') {
@@ -528,17 +536,6 @@ export class Composer {
     return backward + 0.35 * forward;
   }
 
-  private applyCharacterHabit(): void {
-    if (!this.settings.candidateHabit) return;
-    for (const slot of this.slots) {
-      if (slot.locked || slot.literal) continue;
-      if (slot.fromPhrase && this.settings.association !== 'off') continue;
-      const preferred = this.dict.preferredChar(slot.builder.reading);
-      if (!preferred) continue;
-      if (this.dict.lookupChars(slot.builder.reading, slot.loose).includes(preferred)) slot.text = preferred;
-    }
-  }
-
   private convertRange(): void {
     const n = this.slots.length;
     if (n === 0) return;
@@ -674,7 +671,6 @@ export class Composer {
 
     if (nextSlots.length === this.slots.length) {
       this.slots = nextSlots;
-      this.applyCharacterHabit();
       return;
     }
 
@@ -844,6 +840,14 @@ export class Composer {
     this.slots.splice(this.caret - 1, 1);
     this.caret -= 1;
     if (restoreReading && !slot.literal && slot.builder.reading) this.current = slot.builder.clone();
+    this.cursor = this.targetIndex();
+    this.convertUnlocked();
+  }
+
+  private deleteForward(): void {
+    this.closeCandidates();
+    if (this.caret >= this.slots.length) return;
+    this.slots.splice(this.caret, 1);
     this.cursor = this.targetIndex();
     this.convertUnlocked();
   }

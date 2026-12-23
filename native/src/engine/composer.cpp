@@ -44,6 +44,8 @@ bool IsReadingCandidate(const std::string& text) {
   return true;
 }
 
+std::string NormalizeChord(std::string chord);
+
 std::string ChordOf(const KeyEvent& event) {
   std::string chord;
   if (event.ctrl) chord += "Ctrl+";
@@ -52,7 +54,47 @@ std::string ChordOf(const KeyEvent& event) {
   std::string key = event.key == " " ? "Space" : event.key;
   if (key.size() == 1 && key[0] >= 'A' && key[0] <= 'Z') key[0] = static_cast<char>(key[0] - 'A' + 'a');
   chord += key;
-  return chord;
+  return NormalizeChord(chord);
+}
+
+std::string UnshiftKey(const std::string& key) {
+  if (key.size() != 1) return key;
+  switch (key[0]) {
+    case '!': return "1";
+    case '@': return "2";
+    case '#': return "3";
+    case '$': return "4";
+    case '%': return "5";
+    case '^': return "6";
+    case '&': return "7";
+    case '*': return "8";
+    case '(': return "9";
+    case ')': return "0";
+    case '_': return "-";
+    case '+': return "=";
+    case '{': return "[";
+    case '}': return "]";
+    case '|': return "\\";
+    case ':': return ";";
+    case '"': return "'";
+    case '<': return ",";
+    case '>': return ".";
+    case '?': return "/";
+    case '~': return "`";
+    default: return key;
+  }
+}
+
+bool HasShiftModifier(const std::string& mods) {
+  size_t start = 0;
+  while (start <= mods.size()) {
+    const auto next = mods.find('+', start);
+    const std::string part = mods.substr(start, next == std::string::npos ? std::string::npos : next - start);
+    if (part == "Shift") return true;
+    if (next == std::string::npos) break;
+    start = next + 1;
+  }
+  return false;
 }
 
 std::string NormalizeChord(std::string chord) {
@@ -61,10 +103,11 @@ std::string NormalizeChord(std::string chord) {
     if (chord.size() == 1 && chord[0] >= 'A' && chord[0] <= 'Z') chord[0] = static_cast<char>(chord[0] - 'A' + 'a');
     return chord;
   }
-  if (plus + 2 == chord.size() && chord[plus + 1] >= 'A' && chord[plus + 1] <= 'Z') {
-    chord[plus + 1] = static_cast<char>(chord[plus + 1] - 'A' + 'a');
-  }
-  return chord;
+  std::string key = chord.substr(plus + 1);
+  if (key.size() == 1 && key[0] >= 'A' && key[0] <= 'Z') key[0] = static_cast<char>(key[0] - 'A' + 'a');
+  const std::string mods = chord.substr(0, plus);
+  if (HasShiftModifier(mods)) key = UnshiftKey(key);
+  return mods + "+" + key;
 }
 
 std::string PunctuationForChord(const ImeSettings& settings, const std::string& chord) {
@@ -218,6 +261,11 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
       Refresh();
       return state_;
     }
+    if (key == "Delete") {
+      DeleteForward();
+      Refresh();
+      return state_;
+    }
     if (key == "Enter") {
       CommitComposition(true);
       Refresh();
@@ -279,6 +327,11 @@ const ComposerState& Composer::HandleKey(const KeyEvent& event) {
   }
   if (key == "Backspace") {
     Backspace(false);
+    Refresh();
+    return state_;
+  }
+  if (key == "Delete") {
+    DeleteForward();
     Refresh();
     return state_;
   }
@@ -368,9 +421,9 @@ bool Composer::Consumes(const KeyEvent& event) const {
   }
   if (event.ctrl) return false;
   if (mode_ == "en") {
-    if (!IsComposing()) return false;
+    if (!IsComposing()) return fullWidth_ && (key.size() == 1 || key == " ");
     if (punctuationOpen_ || candidatesOpen_) return true;
-    return key == "Escape" || key == "Backspace" || key == "Enter" || key == " " || key == "ArrowDown" ||
+    return key == "Escape" || key == "Backspace" || key == "Delete" || key == "Enter" || key == " " || key == "ArrowDown" ||
            key == "ArrowUp" || key == "ArrowLeft" || key == "ArrowRight" || key == "PageDown" || key == "PageUp" ||
            key.size() == 1;
   }
@@ -381,7 +434,7 @@ bool Composer::Consumes(const KeyEvent& event) const {
     return true;
   }
   if (!IsComposing()) return false;
-  return key == "Escape" || key == "Backspace" || key == "Enter" || key == " " || key == "ArrowDown" ||
+  return key == "Escape" || key == "Backspace" || key == "Delete" || key == "Enter" || key == " " || key == "ArrowDown" ||
          key == "ArrowUp" || key == "ArrowLeft" || key == "ArrowRight" || key == "PageDown" || key == "PageUp" ||
          key.size() == 1;
 }
@@ -638,18 +691,6 @@ double Composer::ContextScore(const std::string& prev, const std::string& text, 
   return backward + 0.35 * forward;
 }
 
-void Composer::ApplyCharacterHabit() {
-  if (!dict_->Settings().candidateHabit) return;
-  for (auto& slot : slots_) {
-    if (slot.locked || slot.literal) continue;
-    if (slot.fromPhrase && dict_->Settings().association != "off") continue;
-    const std::string preferred = dict_->PreferredChar(slot.builder.Reading());
-    if (preferred.empty()) continue;
-    const auto options = dict_->LookupChars(slot.builder.Reading(), slot.loose);
-    if (std::find(options.begin(), options.end(), preferred) != options.end()) slot.text = preferred;
-  }
-}
-
 void Composer::ConvertRange() {
   const int n = static_cast<int>(slots_.size());
   if (n == 0) return;
@@ -830,7 +871,6 @@ void Composer::ConvertRange() {
 
   if (static_cast<int>(nextSlots.size()) == n) {
     slots_ = std::move(nextSlots);
-    ApplyCharacterHabit();
     return;
   }
 
@@ -1107,6 +1147,14 @@ void Composer::Backspace(bool restoreReading) {
   slots_.erase(slots_.begin() + (caret_ - 1));
   caret_ -= 1;
   if (restoreReading && !slot.literal && !slot.builder.Reading().empty()) current_ = slot.builder.Clone();
+  cursor_ = TargetIndex();
+  ConvertUnlocked();
+}
+
+void Composer::DeleteForward() {
+  CloseCandidates();
+  if (caret_ >= static_cast<int>(slots_.size())) return;
+  slots_.erase(slots_.begin() + caret_);
   cursor_ = TargetIndex();
   ConvertUnlocked();
 }

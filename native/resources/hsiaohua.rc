@@ -1,5 +1,7 @@
 #include "resource.h"
 
 IDI_BRAND ICON "brand.ico"
-IDI_MODE_ZH ICON "mode-zh.ico"
-IDI_MODE_EN ICON "mode-en.ico"
+IDI_MODE_ZH_HALF ICON "mode-zh-half.ico"
+IDI_MODE_ZH_FULL ICON "mode-zh-full.ico"
+IDI_MODE_EN_HALF ICON "mode-en-half.ico"
+IDI_MODE_EN_FULL ICON "mode-en-full.ico"

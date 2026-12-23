@@ -28,7 +28,6 @@ class Dictionary {
   void SetPersonalFreqEnabled(bool enabled);
   void ReloadUserData();
   void Remember(const std::string& reading, const std::string& text);
-  std::string PreferredChar(const std::string& reading) const;
   const ImeSettings& Settings() const { return settings_; }
   std::vector<std::string> LookupChars(const std::string& reading, bool loose) const;
   std::vector<std::string> LookupPhrases(const std::vector<std::string>& readings, bool loose) const;

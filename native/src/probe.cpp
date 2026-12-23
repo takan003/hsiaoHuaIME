@@ -164,6 +164,22 @@ int wmain(int argc, wchar_t** argv) {
     {
       HsiaoHua::Composer composer(&dict);
       TypeKeys(composer, {"s", "u", "3", "c", "l", "3"});
+      if (!composer.Consumes(HsiaoHua::KeyEvent{"Delete"})) {
+        failures += Fail("delete consumes", "passed through", "consumed");
+      }
+      composer.HandleKey(HsiaoHua::KeyEvent{"Home"});
+      composer.HandleKey(HsiaoHua::KeyEvent{"Delete"});
+      if (composer.State().composition != "好") {
+        failures += Fail("delete character", composer.State().composition, "好");
+      }
+      HsiaoHua::Composer idle(&dict);
+      if (idle.Consumes(HsiaoHua::KeyEvent{"Delete"})) {
+        failures += Fail("idle delete", "consumed", "passed through");
+      }
+    }
+    {
+      HsiaoHua::Composer composer(&dict);
+      TypeKeys(composer, {"s", "u", "3", "c", "l", "3"});
       HsiaoHua::KeyEvent restore;
       restore.key = "Backspace";
       restore.ctrl = true;
@@ -197,6 +213,27 @@ int wmain(int argc, wchar_t** argv) {
       const auto typed = composer.HandleKey(HsiaoHua::KeyEvent{"b"});
       if (!composer.State().fullWidth || typed.commit != "ｂ") {
         failures += Fail("shift space", typed.commit, "ｂ");
+      }
+      HsiaoHua::Composer english(&dict);
+      english.HandleKey(HsiaoHua::KeyEvent{"Shift", true});
+      english.HandleKeyUp(HsiaoHua::KeyEvent{"Shift"});
+      HsiaoHua::KeyEvent wideSpace;
+      wideSpace.key = " ";
+      wideSpace.shift = true;
+      english.HandleKey(wideSpace);
+      if (english.State().mode != "en" || !english.State().fullWidth) {
+        failures += Fail("english fullwidth mode", english.State().mode, "en");
+      }
+      if (!english.Consumes(HsiaoHua::KeyEvent{"a"})) {
+        failures += Fail("english fullwidth consumes", "passed through", "consumed");
+      }
+      const auto wide = english.HandleKey(HsiaoHua::KeyEvent{"a"});
+      if (wide.commit != "ａ") failures += Fail("english fullwidth letter", wide.commit, "ａ");
+      HsiaoHua::Composer half(&dict);
+      half.HandleKey(HsiaoHua::KeyEvent{"Shift", true});
+      half.HandleKeyUp(HsiaoHua::KeyEvent{"Shift"});
+      if (half.Consumes(HsiaoHua::KeyEvent{"a"})) {
+        failures += Fail("english halfwidth", "consumed", "passed through");
       }
     }
     {

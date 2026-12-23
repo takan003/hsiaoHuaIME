@@ -102,22 +102,6 @@ export class Dictionary {
     }
   }
 
-  preferredChar(reading: string): string | null {
-    if (!this.settings.candidateHabit) return null;
-    const bucket = this.habits.chars[reading];
-    if (!bucket) return null;
-    let best = '';
-    let count = 0;
-    for (const [text, value] of Object.entries(bucket)) {
-      if ([...text].length !== 1 || value < count) continue;
-      if (value > count || (value === count && text < best)) {
-        best = text;
-        count = value;
-      }
-    }
-    return best || null;
-  }
-
   lookupChars(reading: string, loose = false): string[] {
     if (!reading) return [];
     if (!loose && hasTone(reading)) return this.data.charsExact[reading] ?? [];

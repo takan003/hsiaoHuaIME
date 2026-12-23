@@ -3,6 +3,7 @@
 #include "guids.h"
 #include "text_service.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -145,11 +146,119 @@ void LaunchUi(const wchar_t* page) {
   CloseHandle(process.hProcess);
 }
 
+constexpr wchar_t kModeToastClass[] = L"HsiaoHuaModeToast";
+constexpr UINT_PTR kModeToastTimer = 1;
+constexpr UINT kModeToastDurationMs = 900;
+thread_local HWND g_modeToast = nullptr;
+thread_local std::wstring g_modeToastText;
+
+int ToastDpi() {
+  HDC dc = GetDC(nullptr);
+  const int dpi = dc ? GetDeviceCaps(dc, LOGPIXELSX) : 96;
+  if (dc) ReleaseDC(nullptr, dc);
+  return dpi > 0 ? dpi : 96;
+}
+
+LRESULT CALLBACK ModeToastProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+  switch (message) {
+    case WM_PAINT: {
+      PAINTSTRUCT paint {};
+      HDC hdc = BeginPaint(hwnd, &paint);
+      RECT client {};
+      GetClientRect(hwnd, &client);
+      HBRUSH background = CreateSolidBrush(RGB(32, 32, 32));
+      FillRect(hdc, &client, background);
+      DeleteObject(background);
+      SetBkMode(hdc, TRANSPARENT);
+      SetTextColor(hdc, RGB(255, 255, 255));
+      const int dpi = ToastDpi();
+      HFONT font = CreateFontW(-MulDiv(22, dpi, 96), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                               OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                               DEFAULT_PITCH | FF_DONTCARE, L"Microsoft JhengHei UI");
+      HGDIOBJ previous = font ? SelectObject(hdc, font) : nullptr;
+      DrawTextW(hdc, g_modeToastText.c_str(), -1, &client,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+      if (previous) SelectObject(hdc, previous);
+      if (font) DeleteObject(font);
+      EndPaint(hwnd, &paint);
+      return 0;
+    }
+    case WM_TIMER:
+      if (wParam == kModeToastTimer) {
+        KillTimer(hwnd, kModeToastTimer);
+        ShowWindow(hwnd, SW_HIDE);
+      }
+      return 0;
+    case WM_ERASEBKGND:
+      return 1;
+    default:
+      return DefWindowProcW(hwnd, message, wParam, lParam);
+  }
+}
+
+ATOM RegisterModeToastClass() {
+  static ATOM atom = 0;
+  if (atom) return atom;
+  WNDCLASSEXW wc {};
+  wc.cbSize = sizeof(wc);
+  wc.lpfnWndProc = ModeToastProc;
+  wc.hInstance = ModuleInstance();
+  wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+  wc.lpszClassName = kModeToastClass;
+  atom = RegisterClassExW(&wc);
+  return atom;
+}
+
 }  // namespace
 
 void ShowAboutWindow() { LaunchUi(L"about"); }
 
 void ShowSettingsWindow() { LaunchUi(L"settings"); }
+
+void ShowModeToast(const std::wstring& text) {
+  if (text.empty()) return;
+  if (!g_modeToast) {
+    RegisterModeToastClass();
+    g_modeToast = CreateWindowExW(
+        WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT,
+        kModeToastClass, L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, ModuleInstance(), nullptr);
+    if (!g_modeToast) return;
+    SetLayeredWindowAttributes(g_modeToast, 0, 238, LWA_ALPHA);
+  }
+  g_modeToastText = text;
+  const int dpi = ToastDpi();
+  const int width = MulDiv(96, dpi, 96);
+  const int height = MulDiv(42, dpi, 96);
+  POINT point {};
+  GetCursorPos(&point);
+  const HMONITOR monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info {};
+  info.cbSize = sizeof(info);
+  RECT work {};
+  if (monitor && GetMonitorInfoW(monitor, &info)) {
+    work = info.rcWork;
+  } else {
+    work = {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+  }
+  const int margin = MulDiv(24, dpi, 96);
+  const int x = work.right - width - margin;
+  const int y = work.bottom - height - margin;
+  const int radius = MulDiv(10, dpi, 96);
+  HRGN region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius);
+  if (region && !SetWindowRgn(g_modeToast, region, TRUE)) DeleteObject(region);
+  KillTimer(g_modeToast, kModeToastTimer);
+  SetWindowPos(g_modeToast, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+  InvalidateRect(g_modeToast, nullptr, TRUE);
+  SetTimer(g_modeToast, kModeToastTimer, kModeToastDurationMs, nullptr);
+}
+
+void HideModeToast() {
+  if (!g_modeToast) return;
+  KillTimer(g_modeToast, kModeToastTimer);
+  DestroyWindow(g_modeToast);
+  g_modeToast = nullptr;
+}
 
 void HandleInputModeMenuCommand(UINT id) {
   if (id == kMenuSettings) ShowSettingsWindow();
