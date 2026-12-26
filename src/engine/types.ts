@@ -52,6 +52,8 @@ export interface DictionaryData {
   phrasesExact: Record<string, string[]>;
   phrasesToneless: Record<string, string[]>;
   freq: Record<string, number>;
+  charExactFreq?: Record<string, number>;
+  charBaseFreq?: Record<string, number>;
   heterophony: Record<string, string>;
   charFreq: Record<string, number>;
   bigram: Record<string, number>;

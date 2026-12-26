@@ -76,15 +76,20 @@ function pushUnique(map, key, value) {
 
 const charsExact = new Map();
 const charsToneless = new Map();
+const charReadings = new Map();
 for (const line of readLines('BPMFBase.txt')) {
   const [character, reading] = line.split(/\s+/);
   if (!character || !reading) continue;
   pushUnique(charsExact, reading, character);
   pushUnique(charsToneless, toneless(reading), character);
+  const readings = charReadings.get(character) ?? [];
+  if (!readings.includes(reading)) readings.push(reading);
+  charReadings.set(character, readings);
 }
 
 const phrasesExact = new Map();
 const phrasesToneless = new Map();
+const mappingEntries = [];
 for (const line of readLines('BPMFMappings.txt')) {
   const parts = line.split(/\s+/);
   const phrase = parts[0];
@@ -94,6 +99,7 @@ for (const line of readLines('BPMFMappings.txt')) {
   const loose = readings.map(toneless).join('-');
   pushUnique(phrasesExact, exact, phrase);
   pushUnique(phrasesToneless, loose, phrase);
+  mappingEntries.push({ phrase, readings });
 }
 
 for (const line of readLines('Symbols.txt')) {
@@ -127,6 +133,54 @@ for (const line of readLines('phrase.occ')) {
 }
 
 for (const { phrase, count } of extraFreq) freq[phrase] = count;
+
+const readingEvidence = new Map();
+function addReadingEvidence(phrase, readings) {
+  const chars = [...phrase];
+  if (chars.length !== readings.length) return;
+  const weight = Math.max(freq[phrase] ?? 0, 1);
+  for (let i = 0; i < chars.length; i += 1) {
+    const character = chars[i];
+    if (!character || !/^\p{Script=Han}$/u.test(character)) continue;
+    const key = `${character}\t${readings[i]}`;
+    readingEvidence.set(key, (readingEvidence.get(key) ?? 0) + weight);
+  }
+}
+for (const { phrase, readings } of mappingEntries) addReadingEvidence(phrase, readings);
+for (const { phrase, readings } of extraPhrases) addReadingEvidence(phrase, readings);
+
+const charExactFreq = {};
+const charBaseFreq = {};
+const READING_FREQ_SMOOTHING = 1000;
+for (const [character, readings] of charReadings) {
+  const total = freq[character] ?? 0;
+  if (!total) continue;
+  const evidences = readings.map((reading) => readingEvidence.get(`${character}\t${reading}`) ?? 0);
+  const bases = new Map();
+  for (let i = 0; i < readings.length; i += 1) {
+    const base = toneless(readings[i]);
+    bases.set(base, (bases.get(base) ?? 0) + evidences[i]);
+  }
+  const maxBaseEvidence = Math.max(0, ...bases.values());
+  const baseFreqs = new Map();
+  for (const [base, evidence] of bases) {
+    const baseFreq = maxBaseEvidence > 0
+      ? Math.round((total * (evidence + READING_FREQ_SMOOTHING)) / (maxBaseEvidence + READING_FREQ_SMOOTHING))
+      : Math.round(total / bases.size);
+    baseFreqs.set(base, baseFreq);
+    charBaseFreq[`${character}\t${base}`] = baseFreq;
+  }
+  for (let i = 0; i < readings.length; i += 1) {
+    const reading = readings[i];
+    const base = toneless(reading);
+    const baseEvidence = bases.get(base) ?? 0;
+    const baseFreq = baseFreqs.get(base) ?? 0;
+    const exactFreq = Math.round(
+      (baseFreq * (evidences[i] + READING_FREQ_SMOOTHING)) / (baseEvidence + READING_FREQ_SMOOTHING),
+    );
+    charExactFreq[`${character}\t${reading}`] = exactFreq;
+  }
+}
 
 const heterophony = {};
 for (const line of readLines('heterophony1.list')) {
@@ -200,6 +254,8 @@ const dict = {
   phrasesExact: Object.fromEntries(phrasesExact),
   phrasesToneless: Object.fromEntries(phrasesToneless),
   freq,
+  charExactFreq,
+  charBaseFreq,
   heterophony,
   charFreq,
   bigram,

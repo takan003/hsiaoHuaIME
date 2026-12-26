@@ -81,11 +81,29 @@ export class Dictionary {
     if (this.totalFreq < 1) this.totalFreq = 1;
   }
 
-  private blendedFreq(text: string, raw: string): number {
-    const base = this.data.freq[raw] ?? this.data.freq[text] ?? 0;
+  private baseTextFreq(text: string, raw: string, reading = '', loose = false): number {
+    let base = this.data.freq[raw] ?? this.data.freq[text] ?? 0;
+    if (reading && [...text].length === 1) {
+      const baseKey = `${text}\t${stripTone(reading)}`;
+      if (loose) {
+        base = this.data.charBaseFreq?.[baseKey] ?? base;
+      } else {
+        base = this.data.charExactFreq?.[`${text}\t${reading}`] ?? this.data.charBaseFreq?.[baseKey] ?? base;
+      }
+    }
+    return base;
+  }
+
+  private blendedFreq(text: string, raw: string, reading = '', loose = false): number {
+    const base = this.baseTextFreq(text, raw, reading, loose);
     const added = this.personalFreq.get(text) ?? this.personalFreq.get(raw) ?? 0;
     const { mcb, mine } = this.weights();
     return base * mcb + (base + added) * mine;
+  }
+
+  readingLogProb(text: string, reading: string, loose = false): number {
+    const freq = this.baseTextFreq(text, text, reading, loose);
+    return Math.log((freq + 1) / (this.totalChars + this.vocabSize));
   }
 
   remember(reading: string, text: string): void {
@@ -142,24 +160,31 @@ export class Dictionary {
     });
   }
 
-  score(text: string, reading = ''): number {
-    return this.baseScore(text, reading) + this.habitScore(text, reading);
+  score(text: string, reading = '', loose = false): number {
+    return this.baseScore(text, reading, loose) + this.habitScore(text, reading);
   }
 
   // Conversion must follow dictionary phrases and frequency. Habit boosts stay
   // on the candidate menu so a few uses of 意見 cannot block 顯而易見.
-  scoreForConversion(text: string, reading = ''): number {
-    return this.baseScore(text, reading);
+  scoreForConversion(text: string, reading = '', loose = false): number {
+    return this.baseScore(text, reading, loose);
   }
 
-  private baseScore(text: string, reading = ''): number {
+  private baseScore(text: string, reading = '', loose = false): number {
     const raw = text.startsWith('MACRO@') ? text : text;
     const user = this.userFreq.get(text) ?? this.userFreq.get(raw) ?? 0;
-    let score = Math.log((this.blendedFreq(text, raw) + 1) / this.totalFreq) + user / 12;
+    let score = Math.log((this.blendedFreq(text, raw, reading, loose) + 1) / this.totalFreq) + user / 12;
     if (reading && this.data.heterophony[text] === reading) score += 0.35;
+    if (loose && !hasTone(reading) && [...text].length === 1 && (this.data.charsExact[reading] ?? []).includes(text)) {
+      score += 1.0;
+    }
     if (raw.startsWith('MACRO@')) score += 0.8;
     if (this.custom.some((item) => item.text === text)) score += 1.2;
     return score;
+  }
+
+  isRare(text: string): boolean {
+    return this.big5.size > 0 && isRareText(text, this.big5);
   }
 
   private habitScore(text: string, reading = ''): number {
@@ -171,20 +196,27 @@ export class Dictionary {
   }
 
   charLogProb(prev: string, current: string): number {
-    const unigram = ((this.data.charFreq?.[current] ?? 0) + 1) / (this.totalChars + this.vocabSize);
+    return this.charLogProbFor(prev, current, '');
+  }
+
+  charLogProbFor(prev: string, current: string, reading: string, loose = false): number {
+    const unigram = (this.baseTextFreq(current, current, reading, loose) + 1) / (this.totalChars + this.vocabSize);
     if (!prev) return Math.log(unigram);
     const bigram = this.data.bigram?.[`${prev}\t${current}`] ?? 0;
     const prevCount = this.data.charFreq?.[prev] ?? 0;
-    const conditional = (bigram + 0.05) / (prevCount + 5);
+    const raw = (bigram + 0.05) / (prevCount + 5);
+    const conditional = bigram === 0 ? Math.min(raw, unigram) : raw;
     return Math.log(0.82 * conditional + 0.18 * unigram);
   }
 
-  sequenceScore(prev: string, text: string): number {
+  sequenceScore(prev: string, text: string, readings: string[] = [], loose = false): number {
     let score = 0;
     let cursor = prev;
+    let index = 0;
     for (const character of text) {
-      score += this.charLogProb(cursor, character);
+      score += this.charLogProbFor(cursor, character, readings[index] ?? '', loose);
       cursor = character;
+      index += 1;
     }
     return score;
   }
@@ -202,7 +234,7 @@ export class Dictionary {
       if (!text || seen.has(text)) continue;
       if (!this.settings.emoji && hasEmoji(text)) continue;
       seen.add(text);
-      items.push({ text, reading, score: this.score(raw, readings[0] ?? '') });
+      items.push({ text, reading, score: this.score(raw, readings[0] ?? '', loose) });
     }
 
     if (readings.length === 1) {
@@ -210,7 +242,7 @@ export class Dictionary {
         if (seen.has(text)) continue;
         if (!this.settings.emoji && hasEmoji(text)) continue;
         seen.add(text);
-        items.push({ text, reading, score: this.score(text, readings[0] ?? '') });
+        items.push({ text, reading, score: this.score(text, readings[0] ?? '', loose) });
       }
     }
 

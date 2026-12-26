@@ -53,6 +53,8 @@ const HOTKEY_LABELS = [
 ];
 
 const UPDATE_NOTES = [
+  { at: '2026.12.26 09:58', text: '版本更新為 1.0.5，並將每次修改都必須記錄於更新資訊寫入開發鐵律。' },
+  { at: '2026.12.26 09:05', text: '修正自動選字：字頻依讀音分配，未標聲調時優先本調常用字，例如「嗎、又、問」不再選成「麼、有、文」；組字中也不再跳到生僻字或生難字。' },
   { at: '2026.12.23 22:06', text: '修正候選字習慣會讓組字中的字前後跳動，例如「他」暫時變成「它」又變回來；慣用現在只影響候選順序。' },
   { at: '2026.12.23 21:45', text: '語言列圖示改為中／英搭配半形／全形四種狀態，切換全形與半形時會在右下角短暫顯示提示。' },
   { at: '2026.12.23 21:20', text: '新增小花自家詞庫增補／覆蓋層，並內建「小計」，一般安裝後即可直接使用。' },
@@ -520,7 +522,7 @@ function versionNumber(value) {
 }
 
 function renderInstalledVersion(installed, newer) {
-  const text = versionNumber(installed) || '1.0.4';
+  const text = versionNumber(installed) || '1.0.5';
   document.querySelectorAll('.installed-version').forEach((node) => {
     node.replaceChildren(document.createTextNode(text));
     if (!newer) return;
@@ -554,7 +556,7 @@ async function checkLatestVersion() {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
-    renderInstalledVersion('1.0.4', false);
+    renderInstalledVersion('1.0.5', false);
     document.querySelectorAll('.version-download').forEach((row) => {
       row.hidden = true;
     });

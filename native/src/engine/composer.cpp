@@ -670,20 +670,22 @@ void Composer::ConvertUnlocked() {
   ApplyOrdinalDi();
 }
 
-double Composer::ContextScore(const std::string& prev, const std::string& text, int end) const {
+double Composer::ContextScore(const std::string& prev, const std::string& text, int end,
+                              const std::vector<std::string>& readings, bool loose) const {
   const std::string& mode = dict_->Settings().association;
   if (mode == "off") return 0;
-  const double forward = dict_->SequenceScore(prev, text);
+  const double forward = dict_->SequenceScore(prev, text, readings, loose);
   const auto chars = Utf8Chars(text);
   std::string next;
   for (int i = end; i < static_cast<int>(slots_.size()) && next.empty(); ++i) {
     const auto following = Utf8Chars(slots_[static_cast<size_t>(i)].text);
-    if (!following.empty()) next = following.front();
+    if (!following.empty() && IsHanChar(following.front())) next = following.front();
   }
   double backward = 0;
   for (size_t i = 0; i < chars.size(); ++i) {
     const std::string after = i + 1 < chars.size() ? chars[i + 1] : next;
-    if (!after.empty()) backward += dict_->CharLogProb(chars[i], after);
+    const std::string afterReading = i + 1 < chars.size() && i + 1 < readings.size() ? readings[i + 1] : "";
+    if (!after.empty()) backward += dict_->CharLogProbFor(chars[i], after, afterReading, loose);
   }
   if (mode == "forward") return forward;
   if (mode == "backward") return backward;
@@ -741,7 +743,9 @@ void Composer::ConvertRange() {
       if (hardFrozen(i)) {
         const auto chars = Utf8Chars(currentSlot.text);
         PathState next;
-        next.score = state.score + 50 + ContextScore(state.lastChar, currentSlot.text, i + 1);
+        const std::vector<std::string> frozenReadings =
+            currentSlot.builder.Reading().empty() ? std::vector<std::string>{} : std::vector<std::string>{currentSlot.builder.Reading()};
+        next.score = state.score + 50 + ContextScore(state.lastChar, currentSlot.text, i + 1, frozenReadings, currentSlot.loose);
         next.prevPos = i;
         next.prevChar = state.lastChar;
         next.text = currentSlot.text;
@@ -764,26 +768,45 @@ void Composer::ConvertRange() {
 
         std::vector<std::string> texts;
         std::vector<std::string> dictionaryTexts;
-        for (const auto& item : dict_->CandidatesFor(readings, loose)) {
-          if (static_cast<int>(Utf8Chars(item.text).size()) == len && IsHanOnly(item.text)) {
+        const auto allOptions = dict_->CandidatesFor(readings, loose);
+        for (const auto& item : allOptions) {
+          if (static_cast<int>(Utf8Chars(item.text).size()) == len && IsHanOnly(item.text) && !dict_->IsRare(item.text)) {
             texts.push_back(item.text);
             dictionaryTexts.push_back(item.text);
           }
           if (texts.size() >= 12) break;
         }
         if (texts.empty()) {
+          for (const auto& item : allOptions) {
+            if (static_cast<int>(Utf8Chars(item.text).size()) == len && IsHanOnly(item.text)) {
+              texts.push_back(item.text);
+              dictionaryTexts.push_back(item.text);
+            }
+            if (texts.size() >= 12) break;
+          }
+        }
+        if (texts.empty() && len == 1) {
           std::string fallback;
-          for (int offset = 0; offset < len; ++offset) {
-            const Slot& slot = slots_[static_cast<size_t>(i + offset)];
-            std::string chosen = readings[static_cast<size_t>(offset)];
-            for (const auto& item : dict_->CandidatesFor({readings[static_cast<size_t>(offset)]}, slot.loose)) {
+          const Slot& slot = slots_[static_cast<size_t>(i)];
+          std::string chosen = readings[0];
+          const auto choices = dict_->CandidatesFor({readings[0]}, slot.loose);
+          bool picked = false;
+          for (const auto& item : choices) {
+            if (IsHanOnly(item.text) && Utf8Chars(item.text).size() == 1 && !dict_->IsRare(item.text)) {
+              chosen = item.text;
+              picked = true;
+              break;
+            }
+          }
+          if (!picked) {
+            for (const auto& item : choices) {
               if (IsHanOnly(item.text) && Utf8Chars(item.text).size() == 1) {
                 chosen = item.text;
                 break;
               }
             }
-            fallback += chosen;
           }
+          fallback += chosen;
           texts.push_back(fallback);
         }
 
@@ -801,7 +824,21 @@ void Composer::ConvertRange() {
             }
           }
           if (!pairExists) {
-            primary = FirstHanOrSelf(dict_->LookupChars(readings[0], slots_[static_cast<size_t>(i)].loose), "");
+            const auto choices = dict_->CandidatesFor({readings[0]}, slots_[static_cast<size_t>(i)].loose);
+            for (const auto& item : choices) {
+              if (IsHanOnly(item.text) && Utf8Chars(item.text).size() == 1 && !dict_->IsRare(item.text)) {
+                primary = item.text;
+                break;
+              }
+            }
+            if (primary.empty()) {
+              for (const auto& item : choices) {
+                if (IsHanOnly(item.text) && Utf8Chars(item.text).size() == 1) {
+                  primary = item.text;
+                  break;
+                }
+              }
+            }
           }
         }
         for (const auto& text : texts) {
@@ -812,8 +849,8 @@ void Composer::ConvertRange() {
           for (int offset = 0; offset < len; ++offset) previousText += slots_[static_cast<size_t>(i + offset)].text;
           const double keepPhrase = fromDictionary && len > 1 && text == previousText ? 1.5 : 0.0;
           PathState next;
-          next.score = state.score + ContextScore(state.lastChar, text, i + len) +
-                       0.18 * dict_->ScoreForConversion(text, readings.empty() ? "" : readings[0]) +
+          next.score = state.score + ContextScore(state.lastChar, text, i + len, readings, loose) +
+                       0.18 * dict_->ScoreForConversion(text, readings.empty() ? "" : readings[0], loose) +
                        (fromDictionary ? 12.0 * (len - 1) : 0.0) + keepPhrase +
                        (!primary.empty() && text == primary ? 8.0 : 0.0);
           next.prevPos = i;

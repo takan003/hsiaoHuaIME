@@ -70,7 +70,8 @@ class Composer {
   void FinalizeCurrent(bool loose);
   void ConvertUnlocked();
   void ConvertRange();
-  double ContextScore(const std::string& prev, const std::string& text, int end) const;
+  double ContextScore(const std::string& prev, const std::string& text, int end, const std::vector<std::string>& readings,
+                      bool loose) const;
   void OpenCandidates();
   void OpenAssociations();
   void ApplyAssociation(const Candidate& chosen);

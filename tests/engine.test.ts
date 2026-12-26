@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Composer } from '../src/engine/composer.js';
+import { Dictionary } from '../src/engine/dictionary.js';
 import { loadDictionaryFromDisk } from '../src/engine/load-node.js';
 import { mapKey } from '../src/engine/layout.js';
 import { DEFAULT_SETTINGS, emptyHabits, normalizeChord } from '../src/engine/settings.js';
@@ -531,6 +532,49 @@ test('candidate habit does not rewrite converted text and flip back inside a phr
   assert.equal(state.composition, '他在');
 });
 
+test('common reading wins over a polyphonic character alternate reading', () => {
+  const warm = new Composer(dict);
+  type(warm, ['u', '.', '4']);
+  assert.equal(warm.getState().converted, '又');
+  const ask = new Composer(dict);
+  type(ask, ['j', 'p', '4']);
+  assert.equal(ask.getState().converted, '問');
+});
+
+test('unmarked first tone prefers exact first tone over other tones', () => {
+  const composer = new Composer(dict);
+  type(composer, ['a', '8']);
+  const committed = composer.handleKey({ key: 'Enter' });
+  assert.equal(committed.commit, '嗎');
+  const sentence = new Composer(dict);
+  sentence.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(sentence, ['u', '.', '4', 'j', 'p', '4', 'a', '8', '7']);
+  assert.equal(sentence.getState().converted, '又問嗎');
+});
+
+test('rare characters are not auto-converted when a common character exists', () => {
+  const rare = '㐀';
+  const local = new Dictionary({
+    version: 2,
+    charsExact: { 'ㄇㄚ': [rare, '嗎'] },
+    charsToneless: { 'ㄇㄚ': [rare, '嗎'] },
+    phrasesExact: {},
+    phrasesToneless: {},
+    freq: { [rare]: 1000000, 嗎: 100 },
+    charExactFreq: { [`${rare}\tㄇㄚ`]: 1000000, '嗎\tㄇㄚ': 100 },
+    charBaseFreq: { [`${rare}\tㄇㄚ`]: 1000000, '嗎\tㄇㄚ': 100 },
+    heterophony: {},
+    charFreq: { [rare]: 1000000, 嗎: 100 },
+    bigram: {},
+    big5Han: '嗎',
+  });
+  const composer = new Composer(local);
+  composer.configure(DEFAULT_SETTINGS, emptyHabits(), []);
+  type(composer, ['a', '8']);
+  const committed = composer.handleKey({ key: 'Enter' });
+  assert.equal(committed.commit, '嗎');
+});
+
 test('phrase candidates can be hidden from the candidate menu', () => {
   const shown = new Composer(dict);
   type(shown, ['s', 'u', '3', 'c', 'l', '3']);
@@ -699,7 +743,7 @@ test('di becomes 第 before numerals', () => {
     [],
   );
   type(composer, ['2', 'u', '4']);
-  assert.equal(composer.getState().converted, '的');
+  assert.equal(composer.getState().converted, '地');
   composer.handleKey({ key: '1', literal: true });
   assert.equal(composer.getState().composition, '第1');
   composer.handleKey({ key: 'Home' });

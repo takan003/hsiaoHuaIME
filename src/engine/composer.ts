@@ -518,17 +518,21 @@ export class Composer {
     this.applyOrdinalDi();
   }
 
-  private contextScore(prev: string, text: string, end: number): number {
+  private contextScore(prev: string, text: string, end: number, readings: string[] = [], loose = false): number {
     const mode = this.settings.association;
     if (mode === 'off') return 0;
-    const forward = this.dict.sequenceScore(prev, text);
+    const forward = this.dict.sequenceScore(prev, text, readings, loose);
     const chars = [...text];
     let next = '';
-    for (let i = end; i < this.slots.length && !next; i += 1) next = [...(this.slots[i]?.text ?? '')][0] ?? '';
+    for (let i = end; i < this.slots.length && !next; i += 1) {
+      const candidate = [...(this.slots[i]?.text ?? '')][0] ?? '';
+      if (/^\p{Script=Han}$/u.test(candidate)) next = candidate;
+    }
     let backward = 0;
     for (let i = 0; i < chars.length; i += 1) {
       const after = chars[i + 1] ?? next;
-      if (after) backward += this.dict.charLogProb(chars[i] ?? '', after);
+      const afterReading = i + 1 < chars.length ? (readings[i + 1] ?? '') : '';
+      if (after) backward += this.dict.charLogProbFor(chars[i] ?? '', after, afterReading, loose);
     }
     if (mode === 'forward') return forward;
     if (mode === 'backward') return backward;
@@ -574,7 +578,7 @@ export class Composer {
           const text = currentSlot.text;
           const lastChar = [...text].at(-1) ?? state.lastChar;
           remember(i + 1, {
-            score: state.score + 50 + this.contextScore(state.lastChar, text, i + 1),
+            score: state.score + 50 + this.contextScore(state.lastChar, text, i + 1, currentSlot.builder.reading ? [currentSlot.builder.reading] : [], currentSlot.loose),
             prevPos: i,
             prevChar: state.lastChar,
             text,
@@ -588,14 +592,21 @@ export class Composer {
           if (span.some((_, offset) => hardFrozen(i + offset))) break;
           const readings = span.map((slot) => slot.builder.reading);
           const loose = span.some((slot) => slot.loose);
-          const options = this.dict
+          const candidates = this.dict
             .candidatesFor(readings, loose)
-            .filter((item) => [...item.text].length === len && /^[\p{Script=Han}]+$/u.test(item.text))
-            .slice(0, 12);
-          const fallback = readings
-            .map((reading, offset) => this.dict.candidatesFor([reading], span[offset]?.loose).find((item) => /^\p{Script=Han}$/u.test(item.text))?.text ?? reading)
-            .join('');
-          const texts = options.length ? options.map((item) => item.text) : [fallback];
+            .filter((item) => [...item.text].length === len && /^[\p{Script=Han}]+$/u.test(item.text));
+          const commonOptions = candidates.filter((item) => !this.dict.isRare(item.text));
+          const options = (commonOptions.length ? commonOptions : candidates).slice(0, 12);
+          let texts: string[] = [];
+          if (options.length) {
+            texts = options.map((item) => item.text);
+          } else if (len === 1) {
+            const choice = this.dict
+              .candidatesFor([readings[0] ?? ''], span[0]?.loose)
+              .filter((item) => [...item.text].length === 1 && /^\p{Script=Han}$/u.test(item.text));
+            const picked = choice.find((item) => !this.dict.isRare(item.text)) ?? choice[0];
+            texts = [picked?.text ?? readings[0] ?? ''];
+          }
           // Prefer the primary char after a phrase only when this syllable cannot
           // form a dictionary word with the previous syllable (何必+問, not 文;
           // but 詞+語 → 詞語 must still win over 與).
@@ -607,7 +618,10 @@ export class Composer {
               .candidatesFor([prev.builder.reading, readings[0] ?? ''], prev.loose || Boolean(span[0]?.loose))
               .some((item) => [...item.text].length === 2);
             if (!pairExists) {
-              primary = this.dict.lookupChars(readings[0] ?? '', span[0]?.loose).find((text) => /^\p{Script=Han}$/u.test(text));
+              const choices = this.dict
+                .candidatesFor([readings[0] ?? ''], span[0]?.loose)
+                .filter((item) => [...item.text].length === 1 && /^\p{Script=Han}$/u.test(item.text));
+              primary = (choices.find((item) => !this.dict.isRare(item.text)) ?? choices[0])?.text;
             }
           }
           for (const text of texts) {
@@ -618,8 +632,8 @@ export class Composer {
             remember(i + len, {
               score:
                 state.score +
-                this.contextScore(state.lastChar, text, i + len) +
-                0.18 * this.dict.scoreForConversion(text, readings[0] ?? '') +
+                this.contextScore(state.lastChar, text, i + len, readings, loose) +
+                0.18 * this.dict.scoreForConversion(text, readings[0] ?? '', loose) +
                 (fromDictionary ? 12 * (len - 1) : 0) +
                 keepPhrase +
                 (primary && text === primary ? 8 : 0),

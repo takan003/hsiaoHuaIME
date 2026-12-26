@@ -31,10 +31,15 @@ class Dictionary {
   const ImeSettings& Settings() const { return settings_; }
   std::vector<std::string> LookupChars(const std::string& reading, bool loose) const;
   std::vector<std::string> LookupPhrases(const std::vector<std::string>& readings, bool loose) const;
-  double Score(const std::string& text, const std::string& reading) const;
-  double ScoreForConversion(const std::string& text, const std::string& reading) const;
-  double SequenceScore(const std::string& prev, const std::string& text) const;
+  double Score(const std::string& text, const std::string& reading, bool loose = false) const;
+  double ScoreForConversion(const std::string& text, const std::string& reading, bool loose = false) const;
+  bool IsRare(const std::string& text) const { return IsRareText(text); }
+  double ReadingLogProb(const std::string& text, const std::string& reading, bool loose) const;
+  double SequenceScore(const std::string& prev, const std::string& text, const std::vector<std::string>& readings = {},
+                       bool loose = false) const;
   double CharLogProb(const std::string& prev, const std::string& current) const;
+  double CharLogProbFor(const std::string& prev, const std::string& current, const std::string& reading,
+                        bool loose = false) const;
   std::vector<Candidate> CandidatesFor(const std::vector<std::string>& readings, bool loose) const;
   bool HasPhrase(const std::string& text) const;
   std::vector<Candidate> Associate(const std::string& seed) const;
@@ -51,6 +56,8 @@ class Dictionary {
   std::unordered_map<std::string, std::vector<std::string>> phrasesExact_;
   std::unordered_map<std::string, std::vector<std::string>> phrasesToneless_;
   std::unordered_map<std::string, uint32_t> freq_;
+  std::unordered_map<std::string, uint32_t> charExactFreq_;
+  std::unordered_map<std::string, uint32_t> charBaseFreq_;
   std::unordered_map<std::string, uint32_t> charFreq_;
   std::unordered_map<std::string, uint32_t> bigram_;
   std::unordered_map<std::string, std::string> heterophony_;

@@ -53,7 +53,7 @@ function writeStringMap(map) {
 
 const body = Buffer.concat([
   Buffer.from('WYNGDICT', 'ascii'),
-  u32(1),
+  u32(2),
   writeListMap(dict.charsExact),
   writeListMap(dict.charsToneless),
   writeListMap(dict.phrasesExact),
@@ -62,6 +62,8 @@ const body = Buffer.concat([
   writeFreqMap(dict.charFreq ?? {}),
   writeFreqMap(dict.bigram ?? {}),
   writeStringMap(dict.heterophony ?? {}),
+  writeFreqMap(dict.charExactFreq ?? {}),
+  writeFreqMap(dict.charBaseFreq ?? {}),
 ]);
 
 mkdirSync(compiled, { recursive: true });

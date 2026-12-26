@@ -137,12 +137,15 @@ bool Dictionary::Load(const std::wstring& path) {
   char magic[8] = {};
   uint32_t version = 0;
   if (!reader.ReadBytes(magic, 8) || std::string(magic, magic + 8) != "WYNGDICT" || !reader.ReadU32(version) ||
-      version != 1) {
+      (version != 1 && version != 2)) {
     return false;
   }
   if (!ReadListMap(reader, charsExact_) || !ReadListMap(reader, charsToneless_) || !ReadListMap(reader, phrasesExact_) ||
       !ReadListMap(reader, phrasesToneless_) || !ReadFreqMap(reader, freq_) || !ReadFreqMap(reader, charFreq_) ||
       !ReadFreqMap(reader, bigram_) || !ReadStringMap(reader, heterophony_)) {
+    return false;
+  }
+  if (version >= 2 && (!ReadFreqMap(reader, charExactFreq_) || !ReadFreqMap(reader, charBaseFreq_))) {
     return false;
   }
 
@@ -361,9 +364,31 @@ std::vector<std::string> Dictionary::LookupPhrases(const std::vector<std::string
   return matched;
 }
 
-double Dictionary::ScoreForConversion(const std::string& text, const std::string& reading) const {
-  const auto freq = freq_.find(text);
-  const uint32_t rawFreq = freq == freq_.end() ? 0 : freq->second;
+double Dictionary::ScoreForConversion(const std::string& text, const std::string& reading, bool loose) const {
+  const bool single = Utf8Chars(text).size() == 1;
+  uint32_t rawFreq = 0;
+  bool foundReadingFreq = false;
+  if (single && !reading.empty()) {
+    const std::string baseKey = text + "\t" + StripTone(reading);
+    if (!loose) {
+      const auto exact = charExactFreq_.find(text + "\t" + reading);
+      if (exact != charExactFreq_.end()) {
+        rawFreq = exact->second;
+        foundReadingFreq = true;
+      }
+    }
+    if (!foundReadingFreq) {
+      const auto base = charBaseFreq_.find(baseKey);
+      if (base != charBaseFreq_.end()) {
+        rawFreq = base->second;
+        foundReadingFreq = true;
+      }
+    }
+  }
+  if (!foundReadingFreq) {
+    const auto freq = freq_.find(text);
+    rawFreq = freq == freq_.end() ? 0 : freq->second;
+  }
   const auto personal = personalFreq_.find(text);
   const int personalFreq = personal == personalFreq_.end() ? 0 : personal->second;
   const auto user = userFreq_.find(text);
@@ -371,6 +396,13 @@ double Dictionary::ScoreForConversion(const std::string& text, const std::string
   double score = std::log((BlendedFreq(rawFreq, personalFreq, settings_) + 1) / totalFreq_) + userBoost / 12.0;
   const auto hetero = heterophony_.find(text);
   if (!reading.empty() && hetero != heterophony_.end() && hetero->second == reading) score += 0.35;
+  if (loose && single && !HasTone(reading)) {
+    const auto exact = charsExact_.find(reading);
+    if (exact != charsExact_.end() &&
+        std::find(exact->second.begin(), exact->second.end(), text) != exact->second.end()) {
+      score += 1.0;
+    }
+  }
   if (text.rfind("MACRO@", 0) == 0) score += 0.8;
   for (const auto& phrase : custom_) {
     if (phrase.text == text) score += 1.2;
@@ -378,8 +410,34 @@ double Dictionary::ScoreForConversion(const std::string& text, const std::string
   return score;
 }
 
-double Dictionary::Score(const std::string& text, const std::string& reading) const {
-  double score = ScoreForConversion(text, reading);
+double Dictionary::ReadingLogProb(const std::string& text, const std::string& reading, bool loose) const {
+  uint32_t rawFreq = 0;
+  bool foundReadingFreq = false;
+  if (Utf8Chars(text).size() == 1 && !reading.empty()) {
+    if (!loose) {
+      const auto exact = charExactFreq_.find(text + "\t" + reading);
+      if (exact != charExactFreq_.end()) {
+        rawFreq = exact->second;
+        foundReadingFreq = true;
+      }
+    }
+    if (!foundReadingFreq) {
+      const auto base = charBaseFreq_.find(text + "\t" + StripTone(reading));
+      if (base != charBaseFreq_.end()) {
+        rawFreq = base->second;
+        foundReadingFreq = true;
+      }
+    }
+  }
+  if (!foundReadingFreq) {
+    const auto freq = freq_.find(text);
+    rawFreq = freq == freq_.end() ? 0 : freq->second;
+  }
+  return std::log((static_cast<double>(rawFreq) + 1) / (totalChars_ + vocabSize_));
+}
+
+double Dictionary::Score(const std::string& text, const std::string& reading, bool loose) const {
+  double score = ScoreForConversion(text, reading, loose);
   if (settings_.candidateHabit) {
     const auto bucket = habits_.chars.find(reading);
     if (bucket != habits_.chars.end()) {
@@ -399,24 +457,54 @@ double Dictionary::Score(const std::string& text, const std::string& reading) co
 }
 
 double Dictionary::CharLogProb(const std::string& prev, const std::string& current) const {
-  const auto found = charFreq_.find(current);
-  const double count = found == charFreq_.end() ? 0 : found->second;
-  const double unigram = (count + 1) / (totalChars_ + vocabSize_);
+  return CharLogProbFor(prev, current, "");
+}
+
+double Dictionary::CharLogProbFor(const std::string& prev, const std::string& current, const std::string& reading,
+                                  bool loose) const {
+  uint32_t rawFreq = 0;
+  bool foundReadingFreq = false;
+  if (Utf8Chars(current).size() == 1 && !reading.empty()) {
+    if (!loose) {
+      const auto exact = charExactFreq_.find(current + "\t" + reading);
+      if (exact != charExactFreq_.end()) {
+        rawFreq = exact->second;
+        foundReadingFreq = true;
+      }
+    }
+    if (!foundReadingFreq) {
+      const auto base = charBaseFreq_.find(current + "\t" + StripTone(reading));
+      if (base != charBaseFreq_.end()) {
+        rawFreq = base->second;
+        foundReadingFreq = true;
+      }
+    }
+  }
+  if (!foundReadingFreq) {
+    const auto found = charFreq_.find(current);
+    rawFreq = found == charFreq_.end() ? 0 : found->second;
+  }
+  const double unigram = (static_cast<double>(rawFreq) + 1) / (totalChars_ + vocabSize_);
   if (prev.empty()) return std::log(unigram);
   const auto bigram = bigram_.find(prev + "\t" + current);
   const double bigramCount = bigram == bigram_.end() ? 0 : bigram->second;
   const auto prevFound = charFreq_.find(prev);
   const double prevCount = prevFound == charFreq_.end() ? 0 : prevFound->second;
-  const double conditional = (bigramCount + 0.05) / (prevCount + 5);
+  const double raw = (bigramCount + 0.05) / (prevCount + 5);
+  const double conditional = bigramCount == 0 ? std::min(raw, unigram) : raw;
   return std::log(0.82 * conditional + 0.18 * unigram);
 }
 
-double Dictionary::SequenceScore(const std::string& prev, const std::string& text) const {
+double Dictionary::SequenceScore(const std::string& prev, const std::string& text,
+                                 const std::vector<std::string>& readings, bool loose) const {
   double score = 0;
   std::string cursor = prev;
+  size_t index = 0;
   for (const auto& character : Utf8Chars(text)) {
-    score += CharLogProb(cursor, character);
+    const std::string reading = index < readings.size() ? readings[index] : "";
+    score += CharLogProbFor(cursor, character, reading, loose);
     cursor = character;
+    index += 1;
   }
   return score;
 }
@@ -432,7 +520,7 @@ std::vector<Candidate> Dictionary::CandidatesFor(const std::vector<std::string>&
     if (text.empty() || seen[text]) return;
     if (!settings_.emoji && HasEmoji(text)) return;
     seen[text] = true;
-    items.push_back(Candidate{text, reading, Score(raw, readings.empty() ? "" : readings[0])});
+    items.push_back(Candidate{text, reading, Score(raw, readings.empty() ? "" : readings[0], loose)});
   };
 
   for (const auto& raw : source) push(raw);
@@ -441,7 +529,7 @@ std::vector<Candidate> Dictionary::CandidatesFor(const std::vector<std::string>&
       if (seen[text]) continue;
       if (!settings_.emoji && HasEmoji(text)) continue;
       seen[text] = true;
-      items.push_back(Candidate{text, reading, Score(text, readings[0])});
+      items.push_back(Candidate{text, reading, Score(text, readings[0], loose)});
     }
   }
 
