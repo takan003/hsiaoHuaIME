@@ -111,14 +111,20 @@ $brand = New-IconImages {
   $graphics.DrawImage($logo, (New-Object System.Drawing.Rectangle 0, 0, $size, $size), $logoSrc, [System.Drawing.GraphicsUnit]::Pixel)
 }
 
-function New-ModeIcon([string]$glyph, [bool]$fullWidth) {
+function New-ModeIcon([string]$glyph, [bool]$fullWidth, [bool]$darkTheme = $false) {
   return New-IconImages {
     param($graphics, $size)
-    $pad = [Math]::Max(1, [int][Math]::Round($size * 0.05))
-    $badge = [Math]::Max(5, [int][Math]::Round($size * 0.36))
-    $glyphArea = [Math]::Max(8, $size - ($pad * 2) - [int][Math]::Round($badge * 0.55))
-    $glyphSize = [Math]::Max(10, [Math]::Min($glyphArea, [int][Math]::Round($glyphArea * 0.98)))
-    $glyphRect = New-Object System.Drawing.RectangleF $pad, $pad, $glyphArea, $glyphArea
+    $pad = [Math]::Max(1, [int][Math]::Round($size * 0.04))
+    $badge = [Math]::Max(7, [int][Math]::Round($size * 0.42))
+    if ($darkTheme) {
+      $glyphArea = [Math]::Max(8, $size - [int][Math]::Round($badge * 0.55))
+      $glyphSize = [Math]::Max(10, [int][Math]::Round($glyphArea * 0.96))
+      $glyphRect = New-Object System.Drawing.RectangleF 0, 0, $glyphArea, $glyphArea
+    } else {
+      $glyphArea = [Math]::Max(8, $size - ($pad * 2))
+      $glyphSize = [Math]::Max(11, [Math]::Min($glyphArea + 1, [int][Math]::Round($size * 0.84)))
+      $glyphRect = New-Object System.Drawing.RectangleF $pad, $pad, $glyphArea, $glyphArea
+    }
     $outline = [System.Drawing.Color]::FromArgb(170, 0, 0, 0)
     foreach ($dx in @(-1, 0, 1)) {
       foreach ($dy in @(-1, 0, 1)) {
@@ -132,17 +138,38 @@ function New-ModeIcon([string]$glyph, [bool]$fullWidth) {
 
     $bx = $size - $pad - $badge
     $by = $size - $pad - $badge
+    $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
+    if ($darkTheme) {
+      $half = [Math]::Max(1, [int][Math]::Floor($badge / 2.0))
+      if ($fullWidth) {
+        $graphics.FillRectangle($white, $bx, $by, $badge, $badge)
+      } else {
+        $shade = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(96, 96, 96))
+        $graphics.FillRectangle($white, $bx, $by, $half, $badge)
+        $graphics.FillRectangle($shade, $bx + $half, $by, $badge - $half, $badge)
+        $shade.Dispose()
+      }
+      $white.Dispose()
+      return
+    }
     $border = [Math]::Max(1, [int][Math]::Round($size / 32.0))
     $dark = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(240, 24, 24, 24))
-    $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
     $graphics.FillRectangle($dark, $bx, $by, $badge, $badge)
+    $ix = $bx + $border
+    $iy = $by + $border
     $inner = $badge - ($border * 2)
     if ($inner -lt 1) { $inner = 1 }
     if ($fullWidth) {
-      $graphics.FillRectangle($white, $bx + $border, $by + $border, $inner, $inner)
+      $graphics.FillRectangle($white, $ix, $iy, $inner, $inner)
     } else {
-      $half = [Math]::Max(1, [int][Math]::Floor($inner / 2.0))
-      $graphics.FillRectangle($white, $bx + $border, $by + $border, $half, $inner)
+      # Draw a full white outline so the empty right half stays visible on dark taskbars.
+      $graphics.FillRectangle($white, $ix, $iy, $inner, $border)
+      $graphics.FillRectangle($white, $ix, $iy + $inner - $border, $inner, $border)
+      $graphics.FillRectangle($white, $ix, $iy, $border, $inner)
+      $graphics.FillRectangle($white, $ix + $inner - $border, $iy, $border, $inner)
+      $interior = [Math]::Max(1, $inner - ($border * 2))
+      $half = [Math]::Max(1, [int][Math]::Floor($interior / 2.0))
+      $graphics.FillRectangle($white, $ix + $border, $iy + $border, $half, $interior)
     }
     $dark.Dispose()
     $white.Dispose()
@@ -154,6 +181,10 @@ Write-Ico (Join-Path $outDir 'mode-zh-half.ico') (New-ModeIcon '中' $false)
 Write-Ico (Join-Path $outDir 'mode-zh-full.ico') (New-ModeIcon '中' $true)
 Write-Ico (Join-Path $outDir 'mode-en-half.ico') (New-ModeIcon '英' $false)
 Write-Ico (Join-Path $outDir 'mode-en-full.ico') (New-ModeIcon '英' $true)
+Write-Ico (Join-Path $outDir 'mode-zh-half-dark.ico') (New-ModeIcon '中' $false $true)
+Write-Ico (Join-Path $outDir 'mode-zh-full-dark.ico') (New-ModeIcon '中' $true $true)
+Write-Ico (Join-Path $outDir 'mode-en-half-dark.ico') (New-ModeIcon '英' $false $true)
+Write-Ico (Join-Path $outDir 'mode-en-full-dark.ico') (New-ModeIcon '英' $true $true)
 $logo.Dispose()
 
 Write-Host "icons ready: $outDir"

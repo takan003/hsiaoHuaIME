@@ -706,6 +706,44 @@ void Composer::ConvertRange() {
     return index <= freezeEnd || slots_[static_cast<size_t>(index)].locked;
   };
 
+  std::unordered_map<int, std::string> correlative;
+  struct CorrelativeDefinition {
+    const char* reading;
+    const char* base;
+    const char* character;
+  };
+  const CorrelativeDefinition definitions[] = {
+      {"ㄩㄝˋ", "ㄩㄝ", "越"},
+      {"ㄩˋ", "ㄩ", "愈"},
+  };
+  for (const auto& definition : definitions) {
+    std::vector<int> positions;
+    for (int i = 0; i < n; ++i) {
+      const Slot& slot = slots_[static_cast<size_t>(i)];
+      if (slot.literal || slot.builder.Reading().empty()) continue;
+      const std::string reading = slot.builder.Reading();
+      if (reading == definition.reading || (slot.loose && StripTone(reading) == definition.base)) {
+        positions.push_back(i);
+      }
+    }
+    for (size_t a = 0; a < positions.size(); ++a) {
+      const int start = positions[a];
+      const Slot& first = slots_[static_cast<size_t>(start)];
+      const auto chars = dict_->LookupChars(first.builder.Reading(), first.loose);
+      if (std::find(chars.begin(), chars.end(), definition.character) == chars.end()) continue;
+      for (size_t b = a + 1; b < positions.size(); ++b) {
+        const int end = positions[b];
+        const int gap = end - start - 1;
+        if (gap < 1) continue;
+        if (gap > 6) break;
+        if (end >= n - 1) continue;
+        correlative[start] = definition.character;
+        correlative[end] = definition.character;
+        break;
+      }
+    }
+  }
+
   struct PathState {
     double score = 0;
     int prevPos = -1;
@@ -765,6 +803,11 @@ void Composer::ConvertRange() {
           readings.push_back(slot.builder.Reading());
         }
         if (hardBlocked) break;
+        bool containsForced = false;
+        for (int offset = 0; offset < len; ++offset) {
+          if (correlative.find(i + offset) != correlative.end()) containsForced = true;
+        }
+        if (containsForced && (len != 1 || correlative.find(i) == correlative.end())) continue;
 
         std::vector<std::string> texts;
         std::vector<std::string> dictionaryTexts;
@@ -785,7 +828,13 @@ void Composer::ConvertRange() {
             if (texts.size() >= 12) break;
           }
         }
-        if (texts.empty() && len == 1) {
+        const auto forced = len == 1 ? correlative.find(i) : correlative.end();
+        if (forced != correlative.end()) {
+          texts.clear();
+          dictionaryTexts.clear();
+          texts.push_back(forced->second);
+          dictionaryTexts.push_back(forced->second);
+        } else if (texts.empty() && len == 1) {
           std::string fallback;
           const Slot& slot = slots_[static_cast<size_t>(i)];
           std::string chosen = readings[0];

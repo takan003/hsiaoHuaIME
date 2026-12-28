@@ -53,6 +53,12 @@ const HOTKEY_LABELS = [
 ];
 
 const UPDATE_NOTES = [
+  { at: '2026.12.28 12:59', text: '版本更新為 1.0.6：修正一些已知問題、部分常用詞彙亂選字，並改善全／半形圖示辨識。' },
+  { at: '2026.12.28 12:23', text: '深色工作列改用無白框的專用圖示：半形為左半白、右半深灰，全形為整格白色，不再有粗白輪廓線。' },
+  { at: '2026.12.28 12:19', text: '再調整全半形角標：半形白色外框內保留更大的深色右半區塊，深色工作列下更容易分辨。' },
+  { at: '2026.12.28 12:06', text: '改善深色工作列下的全半形角標：半形改為白色外框加左半填色，右半輪廓在深色背景也看得清楚。' },
+  { at: '2026.12.28 11:56', text: '放大語言列的「中／英」字形與全半形角標，讓 16×16 系統匣圖示更容易辨識。' },
+  { at: '2026.12.28 11:55', text: '新增「越…越…」與「愈…愈…」漸進句型：重複出現的讀音 ㄩㄝˋ／ㄩˋ 會優先選成「越」／「愈」，不再被同音字或錯誤詞組蓋掉。' },
   { at: '2026.12.26 09:58', text: '版本更新為 1.0.5，並將每次修改都必須記錄於更新資訊寫入開發鐵律。' },
   { at: '2026.12.26 09:05', text: '修正自動選字：字頻依讀音分配，未標聲調時優先本調常用字，例如「嗎、又、問」不再選成「麼、有、文」；組字中也不再跳到生僻字或生難字。' },
   { at: '2026.12.23 22:06', text: '修正候選字習慣會讓組字中的字前後跳動，例如「他」暫時變成「它」又變回來；慣用現在只影響候選順序。' },
@@ -522,7 +528,7 @@ function versionNumber(value) {
 }
 
 function renderInstalledVersion(installed, newer) {
-  const text = versionNumber(installed) || '1.0.5';
+  const text = versionNumber(installed) || '1.0.6';
   document.querySelectorAll('.installed-version').forEach((node) => {
     node.replaceChildren(document.createTextNode(text));
     if (!newer) return;
@@ -556,7 +562,7 @@ async function checkLatestVersion() {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
-    renderInstalledVersion('1.0.5', false);
+    renderInstalledVersion('1.0.6', false);
     document.querySelectorAll('.version-download').forEach((row) => {
       row.hidden = true;
     });

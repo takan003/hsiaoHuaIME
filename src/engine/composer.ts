@@ -540,10 +540,47 @@ export class Composer {
     return backward + 0.35 * forward;
   }
 
+  private correlativeTargets(): Map<number, string> {
+    const targets = new Map<number, string>();
+    const definitions = [
+      { reading: 'ㄩㄝˋ', base: 'ㄩㄝ', character: '越' },
+      { reading: 'ㄩˋ', base: 'ㄩ', character: '愈' },
+    ];
+    for (const definition of definitions) {
+      const positions: number[] = [];
+      this.slots.forEach((slot, index) => {
+        if (slot.literal) return;
+        const reading = slot.builder.reading;
+        if (reading === definition.reading || (slot.loose && stripTone(reading) === definition.base)) {
+          positions.push(index);
+        }
+      });
+      for (let a = 0; a < positions.length; a += 1) {
+        const start = positions[a]!;
+        const first = this.slots[start];
+        if (!first) continue;
+        if (!this.dict.lookupChars(first.builder.reading, first.loose).includes(definition.character)) continue;
+        for (let b = a + 1; b < positions.length; b += 1) {
+          const end = positions[b]!;
+          const gap = end - start - 1;
+          if (gap < 1) continue;
+          if (gap > 6) break;
+          // A correlative pattern needs the B clause after the second occurrence.
+          if (end >= this.slots.length - 1) continue;
+          targets.set(start, definition.character);
+          targets.set(end, definition.character);
+          break;
+        }
+      }
+    }
+    return targets;
+  }
+
   private convertRange(): void {
     const n = this.slots.length;
     if (n === 0) return;
     const freezeEnd = this.slots.reduce((end, slot, index) => (slot.locked ? index : end), -1);
+    const correlative = this.correlativeTargets();
     // Only user-locked syllables are frozen. Phrase choice is decided by dictionary
     // frequency + length bonus each time (好意→好意思, 常用詞→常用詞語).
     const hardFrozen = (index: number) => index <= freezeEnd || Boolean(this.slots[index]?.locked);
@@ -590,6 +627,11 @@ export class Composer {
         for (let len = 1; len <= Math.min(6, n - i); len += 1) {
           const span = this.slots.slice(i, i + len);
           if (span.some((_, offset) => hardFrozen(i + offset))) break;
+          let containsForced = false;
+          for (let offset = 0; offset < len; offset += 1) {
+            if (correlative.has(i + offset)) containsForced = true;
+          }
+          if (containsForced && (len !== 1 || !correlative.has(i))) continue;
           const readings = span.map((slot) => slot.builder.reading);
           const loose = span.some((slot) => slot.loose);
           const candidates = this.dict
@@ -598,7 +640,9 @@ export class Composer {
           const commonOptions = candidates.filter((item) => !this.dict.isRare(item.text));
           const options = (commonOptions.length ? commonOptions : candidates).slice(0, 12);
           let texts: string[] = [];
-          if (options.length) {
+          if (correlative.has(i) && len === 1) {
+            texts = [correlative.get(i)!];
+          } else if (options.length) {
             texts = options.map((item) => item.text);
           } else if (len === 1) {
             const choice = this.dict

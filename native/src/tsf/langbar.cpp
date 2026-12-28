@@ -94,13 +94,30 @@ STDMETHODIMP LangBarButton::OnMenuSelect(UINT id) {
   return S_OK;
 }
 
+bool UsesLightTaskbar() {
+  DWORD light = 1;
+  DWORD size = sizeof(light);
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                   L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size) != ERROR_SUCCESS) {
+    return true;
+  }
+  return light != 0;
+}
+
 STDMETHODIMP LangBarButton::GetIcon(HICON* icon) {
   if (!icon) return E_INVALIDARG;
   const bool english = owner_ && owner_->IsEnglishMode();
   const bool fullWidth = owner_ && owner_->IsFullWidth();
+  const bool lightTaskbar = UsesLightTaskbar();
   const int size = GetSystemMetrics(SM_CXSMICON);
-  const int resourceId = english ? (fullWidth ? IDI_MODE_EN_FULL : IDI_MODE_EN_HALF)
-                                 : (fullWidth ? IDI_MODE_ZH_FULL : IDI_MODE_ZH_HALF);
+  int resourceId = 0;
+  if (lightTaskbar) {
+    resourceId = english ? (fullWidth ? IDI_MODE_EN_FULL : IDI_MODE_EN_HALF)
+                         : (fullWidth ? IDI_MODE_ZH_FULL : IDI_MODE_ZH_HALF);
+  } else {
+    resourceId = english ? (fullWidth ? IDI_MODE_EN_FULL_DARK : IDI_MODE_EN_HALF_DARK)
+                         : (fullWidth ? IDI_MODE_ZH_FULL_DARK : IDI_MODE_ZH_HALF_DARK);
+  }
   *icon = static_cast<HICON>(LoadImageW(ModuleInstance(), MAKEINTRESOURCEW(resourceId), IMAGE_ICON, size, size,
                                         LR_DEFAULTCOLOR));
   return *icon ? S_OK : E_FAIL;

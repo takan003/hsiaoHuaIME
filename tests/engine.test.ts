@@ -552,6 +552,42 @@ test('unmarked first tone prefers exact first tone over other tones', () => {
   assert.equal(sentence.getState().converted, '又問嗎');
 });
 
+test('progressive correlative 越...越... picks 越 at both repeated readings', () => {
+  for (const keys of [
+    ['m', ',', '4', 'v', 'u', ';', '3', 'm', ',', '4', 'f', 'u', '4'],
+    ['m', ',', '4', '2', '8', '3', 'm', ',', '4', 'g', 'j', 'p', '4'],
+    ['m', ',', '4', 's', 'j', '3', 'x', 'u', '4', 'm', ',', '4', 'v', 'u', '/', '4', 'm', 'p', '4'],
+  ]) {
+    const composer = new Composer(dict);
+    composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+    type(composer, keys);
+    assert.equal(composer.getState().converted.includes('越'), true);
+    assert.equal(composer.getState().converted.startsWith('月'), false);
+  }
+  const angry = new Composer(dict);
+  angry.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(angry, ['m', ',', '4', 'v', 'u', ';', '3', 'm', ',', '4', 'f', 'u', '4']);
+  assert.equal(angry.getState().converted, '越想越氣');
+});
+
+test('progressive correlative 愈...愈... picks 愈 at both repeated readings', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(composer, ['m', '4', 'v', 'u', ';', '3', 'm', '4', 'f', 'u', '4']);
+  assert.equal(composer.getState().converted, '愈想愈氣');
+  const easy = new Composer(dict);
+  easy.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(easy, ['m', '4', 'y', 'l', '3', 'm', '4', 'c', 'l', '3']);
+  assert.equal(easy.getState().converted, '愈早愈好');
+});
+
+test('correlative pattern does not force 愈 into ordinary text', () => {
+  const composer = new Composer(dict);
+  composer.configure({ ...DEFAULT_SETTINGS, association: 'forward-then-backward' }, emptyHabits(), []);
+  type(composer, ['r', 'u', 'l', '4', 'm', '4', 'm', '3', 'w', 'u', '3', 'm', '4']);
+  assert.equal(composer.getState().converted.includes('愈'), false);
+});
+
 test('rare characters are not auto-converted when a common character exists', () => {
   const rare = '㐀';
   const local = new Dictionary({
