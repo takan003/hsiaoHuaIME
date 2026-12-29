@@ -1179,12 +1179,13 @@ void Composer::MoveCandidate(int delta) {
 void Composer::MoveCandidateOnPage(int delta) {
   if (candidates_.empty()) return;
   const int count = static_cast<int>(candidates_.size());
-  const int pageStart = (candidateIndex_ / kCandidatePageSize) * kCandidatePageSize;
-  const int pageCount = std::min(kCandidatePageSize, count - pageStart);
-  const int offset = candidateIndex_ - pageStart;
-  int next = (offset + delta) % pageCount;
-  if (next < 0) next += pageCount;
-  candidateIndex_ = pageStart + next;
+  const int next = candidateIndex_ + delta;
+  if (next >= 0 && next < count) {
+    candidateIndex_ = next;
+    return;
+  }
+  if (count <= kCandidatePageSize) return;
+  candidateIndex_ = next < 0 ? count - 1 : 0;
 }
 
 void Composer::MoveCandidatePage(int delta) {

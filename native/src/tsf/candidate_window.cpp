@@ -12,8 +12,8 @@ namespace HsiaoHua {
 namespace {
 
 constexpr wchar_t kClassName[] = L"HsiaoHuaCandidateWindow";
-constexpr int kRowHeight = 28;
-constexpr int kFooterHeight = 26;
+constexpr int kRowHeight = 24;
+constexpr int kFooterHeight = 23;
 constexpr int kMinWidth = 72;
 constexpr int kPadding = 8;
 

@@ -119,7 +119,7 @@ int wmain(int argc, wchar_t** argv) {
       composer.HandleKey(HsiaoHua::KeyEvent{"ArrowDown"});
       bool found = false;
       const auto& candidates = composer.State().candidates;
-      const int limit = std::min(9, static_cast<int>(candidates.size()));
+      const int limit = std::min(10, static_cast<int>(candidates.size()));
       for (int i = 0; i < limit; ++i) {
         if (candidates[static_cast<size_t>(i)].text == "你好") found = true;
       }
@@ -292,33 +292,42 @@ int wmain(int argc, wchar_t** argv) {
       composer.HandleKey(HsiaoHua::KeyEvent{"u"});
       composer.HandleKey(HsiaoHua::KeyEvent{"ArrowDown"});
       const auto opened = composer.State();
-      if (!opened.candidatesOpen || opened.candidates.size() <= 9) {
-        failures += Fail("candidate page open", std::to_string(opened.candidates.size()), ">9");
+      if (!opened.candidatesOpen || opened.candidates.size() <= 10) {
+        failures += Fail("candidate page open", std::to_string(opened.candidates.size()), ">10");
       } else {
-        const std::string tenth = opened.candidates[9].text;
+        const std::string eleventh = opened.candidates[10].text;
         composer.HandleKey(HsiaoHua::KeyEvent{" "});
-        if (composer.State().candidateIndex != 9) {
-          failures += Fail("candidate page space", std::to_string(composer.State().candidateIndex), "9");
+        if (composer.State().candidateIndex != 10) {
+          failures += Fail("candidate page space", std::to_string(composer.State().candidateIndex), "10");
         }
         composer.HandleKey(HsiaoHua::KeyEvent{"ArrowDown"});
+        if (composer.State().candidateIndex != 11) {
+          failures += Fail("candidate page down", std::to_string(composer.State().candidateIndex), "11");
+        }
+        composer.HandleKey(HsiaoHua::KeyEvent{"ArrowUp"});
         if (composer.State().candidateIndex != 10) {
-          failures += Fail("candidate page down", std::to_string(composer.State().candidateIndex), "10");
+          failures += Fail("candidate page up", std::to_string(composer.State().candidateIndex), "10");
         }
         composer.HandleKey(HsiaoHua::KeyEvent{"ArrowUp"});
         if (composer.State().candidateIndex != 9) {
-          failures += Fail("candidate page up", std::to_string(composer.State().candidateIndex), "9");
+          failures += Fail("candidate page up boundary", std::to_string(composer.State().candidateIndex), "9");
+        }
+        composer.HandleKey(HsiaoHua::KeyEvent{"ArrowDown"});
+        if (composer.State().candidateIndex != 10) {
+          failures += Fail("candidate page down boundary", std::to_string(composer.State().candidateIndex), "10");
         }
         composer.HandleKey(HsiaoHua::KeyEvent{"ArrowRight"});
-        if (composer.State().candidateIndex != 18) {
-          failures += Fail("candidate page right", std::to_string(composer.State().candidateIndex), "18");
+        const std::string expectedRight = opened.candidates.size() > 20 ? "20" : "0";
+        if (std::to_string(composer.State().candidateIndex) != expectedRight) {
+          failures += Fail("candidate page right", std::to_string(composer.State().candidateIndex), expectedRight);
         }
         composer.HandleKey(HsiaoHua::KeyEvent{"ArrowLeft"});
-        if (composer.State().candidateIndex != 9) {
-          failures += Fail("candidate page left", std::to_string(composer.State().candidateIndex), "9");
+        if (composer.State().candidateIndex != 10) {
+          failures += Fail("candidate page left", std::to_string(composer.State().candidateIndex), "10");
         }
         composer.HandleKey(HsiaoHua::KeyEvent{"1"});
-        if (composer.State().composition != tenth) {
-          failures += Fail("candidate page select", composer.State().composition, tenth);
+        if (composer.State().composition != eleventh) {
+          failures += Fail("candidate page select", composer.State().composition, eleventh);
         }
       }
     }
@@ -365,11 +374,11 @@ int wmain(int argc, wchar_t** argv) {
       composer.HandleKey(HsiaoHua::KeyEvent{"ArrowDown"});
       const auto& candidates = composer.State().candidates;
       bool readingOnFirstPage = false;
-      const int limit = std::min(9, static_cast<int>(candidates.size()));
+      const int limit = std::min(10, static_cast<int>(candidates.size()));
       for (int i = 0; i < limit; ++i) {
         if (candidates[static_cast<size_t>(i)].text == "ㄧˉ") readingOnFirstPage = true;
       }
-      if (candidates.size() <= 9 || !readingOnFirstPage) {
+      if (candidates.size() <= 10 || !readingOnFirstPage) {
         failures += Fail("reading candidate", readingOnFirstPage ? "only one page" : "missing", "ㄧˉ on page 1");
       } else {
         int index = -1;

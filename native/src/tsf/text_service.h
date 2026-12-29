@@ -62,6 +62,7 @@ class TextService : public ITfTextInputProcessorEx,
   void ToggleInputMode();
   bool IsEnglishMode() const;
   bool IsFullWidth() const;
+  bool PasswordInputActive() const { return passwordInput_; }
   TfClientId ClientId() const { return clientId_; }
   ITfContext* FocusContext() const { return focusContext_; }
 
@@ -78,6 +79,8 @@ class TextService : public ITfTextInputProcessorEx,
   void UninitThreadSink();
   void SetFocusContext(ITfDocumentMgr* docMgr);
   void EnsureFocusContext();
+  bool IsPasswordInput(ITfContext* context);
+  bool IsKeyboardDisabled() const;
   void ToggleShiftTap();
   KeyEvent TranslateKey(WPARAM wParam, LPARAM lParam) const;
   bool HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, bool keyUp, bool apply);
@@ -109,6 +112,7 @@ class TextService : public ITfTextInputProcessorEx,
   bool otherKeyDuringShift_ = false;
   bool spaceHotkeyDown_ = false;
   bool endingComposition_ = false;
+  bool passwordInput_ = false;
   Composer* composer_ = nullptr;
   CandidateWindow* candidates_ = nullptr;
   SymbolWindow* symbols_ = nullptr;

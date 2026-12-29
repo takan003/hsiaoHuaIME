@@ -4,8 +4,10 @@
 #include "guids.h"
 #include "ime_ui.h"
 
+#include <InputScope.h>
 #include <algorithm>
 #include <mutex>
+#include <objbase.h>
 #include <oleauto.h>
 #include <string>
 
@@ -254,6 +256,169 @@ LRESULT CALLBACK LowLevelKeyboardHook(int code, WPARAM wParam, LPARAM lParam) {
     }
   }
   return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+bool CompartmentEnabled(IUnknown* owner, REFGUID compartmentGuid) {
+  if (!owner) return false;
+  ITfCompartmentMgr* manager = nullptr;
+  if (FAILED(owner->QueryInterface(IID_ITfCompartmentMgr, reinterpret_cast<void**>(&manager))) || !manager) {
+    return false;
+  }
+  bool enabled = false;
+  ITfCompartment* compartment = nullptr;
+  if (SUCCEEDED(manager->GetCompartment(compartmentGuid, &compartment)) && compartment) {
+    VARIANT value;
+    VariantInit(&value);
+    if (SUCCEEDED(compartment->GetValue(&value))) {
+      if (value.vt == VT_I4) enabled = value.lVal != 0;
+      else if (value.vt == VT_UI4) enabled = value.ulVal != 0;
+      else if (value.vt == VT_BOOL) enabled = value.boolVal != VARIANT_FALSE;
+    }
+    VariantClear(&value);
+    compartment->Release();
+  }
+  manager->Release();
+  return enabled;
+}
+
+bool IsPasswordScope(InputScope scope) {
+  switch (scope) {
+    case IS_PASSWORD:
+    case IS_NUMERIC_PASSWORD:
+    case IS_NUMERIC_PIN:
+    case IS_ALPHANUMERIC_PIN:
+    case IS_ALPHANUMERIC_PIN_SET:
+      return true;
+    default:
+      return false;
+  }
+}
+
+bool ReadInputScopePasswordFromRange(ITfReadOnlyProperty* property, TfEditCookie cookie, ITfRange* range) {
+  if (!property || !range) return false;
+  VARIANT value;
+  VariantInit(&value);
+  bool password = false;
+  if (SUCCEEDED(property->GetValue(cookie, range, &value)) && value.vt == VT_UNKNOWN && value.punkVal) {
+    ITfInputScope* inputScope = nullptr;
+    if (SUCCEEDED(value.punkVal->QueryInterface(IID_ITfInputScope, reinterpret_cast<void**>(&inputScope))) &&
+        inputScope) {
+      InputScope* scopes = nullptr;
+      UINT count = 0;
+      if (SUCCEEDED(inputScope->GetInputScopes(&scopes, &count)) && scopes) {
+        for (UINT i = 0; i < count; ++i) {
+          if (IsPasswordScope(scopes[i])) {
+            password = true;
+            break;
+          }
+        }
+        CoTaskMemFree(scopes);
+      }
+      inputScope->Release();
+    }
+  }
+  VariantClear(&value);
+  return password;
+}
+
+constexpr GUID kInputScopeProperty = {
+    0x1713dd5a, 0x68e7, 0x4a5b, {0x9a, 0xf6, 0x59, 0x2a, 0x59, 0x5c, 0x77, 0x8d}};
+
+bool ReadInputScopePassword(ITfContext* context, TfEditCookie cookie) {
+  if (!context) return false;
+  ITfReadOnlyProperty* properties[2] = {nullptr, nullptr};
+  ITfProperty* contextProperty = nullptr;
+  if (SUCCEEDED(context->GetProperty(kInputScopeProperty, &contextProperty)) && contextProperty) {
+    contextProperty->QueryInterface(IID_ITfReadOnlyProperty, reinterpret_cast<void**>(&properties[0]));
+    contextProperty->Release();
+  }
+  context->GetAppProperty(kInputScopeProperty, &properties[1]);
+  if (!properties[0] && !properties[1]) return false;
+
+  ITfRange* ranges[2] = {nullptr, nullptr};
+  TF_SELECTION selection{};
+  ULONG fetched = 0;
+  if (SUCCEEDED(context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &fetched)) && fetched > 0 &&
+      selection.range) {
+    ranges[0] = selection.range;
+  }
+  ITfRange* start = nullptr;
+  if (SUCCEEDED(context->GetStart(cookie, &start)) && start) ranges[1] = start;
+
+  bool password = false;
+  for (ITfReadOnlyProperty* property : properties) {
+    for (ITfRange* range : ranges) {
+      if (!password && property && range) password = ReadInputScopePasswordFromRange(property, cookie, range);
+    }
+  }
+  for (ITfRange* range : ranges) {
+    if (range) range->Release();
+  }
+  for (ITfReadOnlyProperty* property : properties) {
+    if (property) property->Release();
+  }
+  return password;
+}
+
+class InputScopePasswordSession : public ITfEditSession {
+ public:
+  explicit InputScopePasswordSession(ITfContext* context) : context_(context) {
+    if (context_) context_->AddRef();
+  }
+  ~InputScopePasswordSession() {
+    if (context_) context_->Release();
+  }
+  STDMETHODIMP QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_INVALIDARG;
+    if (riid == IID_IUnknown || riid == IID_ITfEditSession) {
+      *ppv = static_cast<ITfEditSession*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  STDMETHODIMP_(ULONG) AddRef() override { return InterlockedIncrement(&refCount_); }
+  STDMETHODIMP_(ULONG) Release() override {
+    const ULONG count = InterlockedDecrement(&refCount_);
+    if (count == 0) delete this;
+    return count;
+  }
+  STDMETHODIMP DoEditSession(TfEditCookie cookie) override {
+    password_ = ReadInputScopePassword(context_, cookie);
+    return S_OK;
+  }
+  bool password() const { return password_; }
+
+ private:
+  LONG refCount_ = 1;
+  ITfContext* context_;
+  bool password_ = false;
+};
+
+bool IsPasswordEditWindow() {
+  GUITHREADINFO info{};
+  info.cbSize = sizeof(info);
+  HWND hwnd = nullptr;
+  if (GetGUIThreadInfo(GetCurrentThreadId(), &info)) hwnd = info.hwndFocus;
+  if (!hwnd) hwnd = GetFocus();
+  if (!hwnd) return false;
+  wchar_t className[128] = {};
+  if (!GetClassNameW(hwnd, className, 128)) return false;
+  if (_wcsicmp(className, L"Edit") != 0 && _wcsicmp(className, L"TEdit") != 0 &&
+      _wcsnicmp(className, L"WindowsForms10.EDIT", 19) != 0 &&
+      _wcsnicmp(className, L"RichEdit", 8) != 0 && _wcsnicmp(className, L"RICHEDIT", 8) != 0) {
+    return false;
+  }
+  const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+  if (style & ES_PASSWORD) return true;
+  if (_wcsnicmp(className, L"RichEdit", 8) != 0 && _wcsnicmp(className, L"RICHEDIT", 8) != 0) return false;
+  DWORD_PTR passwordChar = 0;
+  if (SendMessageTimeoutW(hwnd, EM_GETPASSWORDCHAR, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK, 30, &passwordChar) &&
+      passwordChar != 0) {
+    return true;
+  }
+  return false;
 }
 
 std::string VkToKey(UINT vk, bool shift) {
@@ -548,11 +713,41 @@ void TextService::EnsureFocusContext() {
   }
 }
 
+bool TextService::IsKeyboardDisabled() const {
+  if (threadMgr_ && CompartmentEnabled(threadMgr_, GUID_COMPARTMENT_KEYBOARD_DISABLED)) return true;
+  if (focusContext_ && CompartmentEnabled(focusContext_, GUID_COMPARTMENT_KEYBOARD_DISABLED)) return true;
+  return false;
+}
+
+bool TextService::IsPasswordInput(ITfContext* context) {
+  if (!context) context = focusContext_;
+  if (!context) {
+    passwordInput_ = false;
+    return false;
+  }
+  if (IsPasswordEditWindow() || CompartmentEnabled(context, GUID_COMPARTMENT_KEYBOARD_DISABLED) ||
+      (threadMgr_ && CompartmentEnabled(threadMgr_, GUID_COMPARTMENT_KEYBOARD_DISABLED))) {
+    passwordInput_ = true;
+    return true;
+  }
+  bool password = false;
+  if (clientId_ != TF_CLIENTID_NULL) {
+    auto* session = new InputScopePasswordSession(context);
+    HRESULT sessionResult = S_OK;
+    HRESULT hr = context->RequestEditSession(clientId_, session, TF_ES_SYNC | TF_ES_READ, &sessionResult);
+    password = SUCCEEDED(hr) && SUCCEEDED(sessionResult) && session->password();
+    session->Release();
+  }
+  passwordInput_ = password;
+  return password;
+}
+
 STDMETHODIMP TextService::OnInitDocumentMgr(ITfDocumentMgr*) { return S_OK; }
 STDMETHODIMP TextService::OnUninitDocumentMgr(ITfDocumentMgr*) { return S_OK; }
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
   swallowVk_ = 0;
   SetFocusContext(focus);
+  IsPasswordInput(focusContext_);
   return S_OK;
 }
 STDMETHODIMP TextService::OnPushContext(ITfContext*) { return S_OK; }
@@ -577,6 +772,12 @@ KeyEvent TextService::TranslateKey(WPARAM wParam, LPARAM) const {
 
 bool TextService::HandleKey(ITfContext* context, WPARAM wParam, LPARAM lParam, bool keyUp, bool apply) {
   if (!composer_) return false;
+  // Password and PIN fields must receive plain ASCII from the host. Let every
+  // key pass through instead of starting or updating a composition.
+  if (!keyUp && IsPasswordInput(context)) {
+    swallowVk_ = 0;
+    return false;
+  }
   // A win10 symbol key closes the pad on the first key-down. The same physical
   // press can still arrive again as auto-repeat, or after Shift is released, and
   // would then be typed as Zhuyin. Hold that virtual key until its key-up.
@@ -696,6 +897,7 @@ void TextService::ToggleShiftTap() {
   EnsureFocusContext();
   SharedDictionary()->ReloadUserData();
   if (SharedDictionary()->Settings().hotkeys.toggleMode != "Shift") return;
+  if (IsPasswordInput(focusContext_)) return;
   ToggleInputMode();
 }
 
@@ -711,6 +913,8 @@ bool TextService::HandleSpaceHotkey(bool keyDown, bool keyUp) {
   const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
   const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
   if (alt || (!ctrl && !shift)) return false;
+  EnsureFocusContext();
+  if (IsPasswordInput(focusContext_)) return false;
   if (Dictionary* dict = SharedDictionary()) dict->ReloadUserData();
   KeyEvent event;
   event.key = "Space";
@@ -819,6 +1023,8 @@ void TextService::ApplySymbolPadKey(DWORD vk, bool ctrl, bool alt) {
 
 void TextService::ToggleSymbolTable() {
   if (!symbols_ || !composer_) return;
+  EnsureFocusContext();
+  if (IsPasswordInput(focusContext_)) return;
   const DWORD now = GetTickCount();
   if (now - lastSymbolToggle_ < 400) return;
   lastSymbolToggle_ = now;
@@ -848,6 +1054,10 @@ void TextService::ToggleSymbolTable() {
 void TextService::InsertSymbol(const std::wstring& symbol) {
   EnsureFocusContext();
   if (!composer_ || !focusContext_ || symbol.empty()) return;
+  if (IsPasswordInput(focusContext_)) {
+    if (symbols_) symbols_->Hide();
+    return;
+  }
   const ComposerState& state = composer_->InsertSymbol(WideToUtf8(symbol));
   RequestApply(focusContext_, state);
 }

@@ -15,7 +15,7 @@ import {
 } from './settings.js';
 import type { Candidate, ComposerState, InputMode, KeyEventLike, LayoutId } from './types.js';
 
-export const CANDIDATE_PAGE_SIZE = 9;
+export const CANDIDATE_PAGE_SIZE = 10;
 
 const NUMERALS = new Set('０１２３４５６７８９零〇一二三四五六七八九十百千萬億兩壹貳參肆伍陸柒捌玖拾佰仟'.split(''));
 
@@ -857,10 +857,13 @@ export class Composer {
 
   private moveCandidateOnPage(delta: number): void {
     if (!this.candidates.length) return;
-    const pageStart = this.candidatePageStart();
-    const pageCount = Math.min(CANDIDATE_PAGE_SIZE, this.candidates.length - pageStart);
-    const offset = this.candidateIndex - pageStart;
-    this.candidateIndex = pageStart + ((offset + delta + pageCount) % pageCount);
+    const next = this.candidateIndex + delta;
+    if (next >= 0 && next < this.candidates.length) {
+      this.candidateIndex = next;
+      return;
+    }
+    if (this.candidates.length <= CANDIDATE_PAGE_SIZE) return;
+    this.candidateIndex = next < 0 ? this.candidates.length - 1 : 0;
   }
 
   private moveCursor(delta: number): void {

@@ -366,40 +366,47 @@ test('candidate selection uses the character after the caret', () => {
   assert.equal(state.targetText, '你');
 });
 
-test('candidate list pages past the first nine homophones', () => {
+test('candidate list pages past the first ten homophones', () => {
   const composer = new Composer(dict);
   composer.handleKey({ key: 'u' });
   composer.handleKey({ key: 'ArrowDown' });
   const opened = composer.getState();
   assert.equal(opened.candidatesOpen, true);
-  assert.ok(opened.candidates.length > 9);
-  const tenth = opened.candidates[9]?.text;
-  assert.ok(tenth);
+  assert.ok(opened.candidates.length > 10);
+  const eleventh = opened.candidates[10]?.text;
+  assert.ok(eleventh);
   composer.handleKey({ key: 'PageDown' });
   const paged = composer.getState();
   assert.equal(paged.candidatesOpen, true);
-  assert.equal(paged.candidateIndex, 9);
+  assert.equal(paged.candidateIndex, 10);
   composer.handleKey({ key: '1' });
-  assert.equal(composer.getState().composition, tenth);
+  assert.equal(composer.getState().composition, eleventh);
 });
 
-test('arrow keys move within the current candidate page', () => {
+test('arrow keys move across candidate pages at the edges', () => {
   const composer = new Composer(dict);
   composer.handleKey({ key: 'u' });
   composer.handleKey({ key: 'ArrowDown' });
-  assert.equal(composer.getState().candidateIndex, 0);
+  const opened = composer.getState();
+  const total = opened.candidates.length;
+  assert.ok(total > 10);
+  assert.equal(opened.candidateIndex, 0);
   composer.handleKey({ key: 'ArrowDown' });
   assert.equal(composer.getState().candidatesOpen, true);
   assert.equal(composer.getState().candidateIndex, 1);
   composer.handleKey({ key: 'ArrowUp' });
   assert.equal(composer.getState().candidateIndex, 0);
-  composer.handleKey({ key: ' ' });
+  composer.handleKey({ key: 'ArrowUp' });
+  assert.equal(composer.getState().candidateIndex, total - 1);
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().candidateIndex, 0);
+  for (let i = 0; i < 9; i += 1) composer.handleKey({ key: 'ArrowDown' });
   assert.equal(composer.getState().candidateIndex, 9);
+  const eleventh = composer.getState().candidates[10]?.text;
   composer.handleKey({ key: 'ArrowDown' });
   assert.equal(composer.getState().candidateIndex, 10);
   composer.handleKey({ key: 'ArrowUp' });
   assert.equal(composer.getState().candidateIndex, 9);
-  const eleventh = composer.getState().candidates[10]?.text;
   composer.handleKey({ key: 'ArrowDown' });
   composer.handleKey({ key: 'Enter' });
   assert.equal(composer.getState().composition, eleventh);
@@ -412,7 +419,7 @@ test('left and right arrows turn candidate pages', () => {
   assert.equal(composer.getState().candidateIndex, 0);
   composer.handleKey({ key: 'ArrowRight' });
   assert.equal(composer.getState().candidatesOpen, true);
-  assert.equal(composer.getState().candidateIndex, 9);
+  assert.equal(composer.getState().candidateIndex, 10);
   composer.handleKey({ key: 'ArrowLeft' });
   assert.equal(composer.getState().candidateIndex, 0);
 });
@@ -438,15 +445,15 @@ test('emoji candidates stay inside the composition', () => {
   assert.equal(joined.getState().commit, '');
 });
 
-test('punctuation list can page to symbols after the first nine', () => {
+test('punctuation list can page to symbols after the first ten', () => {
   const composer = new Composer(dict);
   composer.handleKey({ key: '`' });
   const opened = composer.getState();
-  assert.ok(opened.candidates.length > 9);
-  const tenth = opened.candidates[9]?.text;
+  assert.ok(opened.candidates.length > 10);
+  const eleventh = opened.candidates[10]?.text;
   composer.handleKey({ key: 'PageDown' });
   const committed = composer.handleKey({ key: '1' });
-  assert.equal(committed.commit, tenth);
+  assert.equal(committed.commit, eleventh);
 });
 
 test('alternate layouts type the same syllable', () => {
@@ -615,7 +622,7 @@ test('phrase candidates can be hidden from the candidate menu', () => {
   const shown = new Composer(dict);
   type(shown, ['s', 'u', '3', 'c', 'l', '3']);
   shown.handleKey({ key: 'ArrowDown' });
-  const firstPage = shown.getState().candidates.slice(0, 9).map((item) => item.text);
+  const firstPage = shown.getState().candidates.slice(0, 10).map((item) => item.text);
   assert.equal(firstPage.includes('你好'), true);
   const phraseIndex = shown.getState().candidates.findIndex((item) => item.text === '你好');
   shown.chooseCandidate(phraseIndex);
@@ -764,8 +771,8 @@ test('reading stays on the first candidate page', () => {
   composer.handleKey({ key: 'u' });
   composer.handleKey({ key: 'ArrowDown' });
   const state = composer.getState();
-  assert.equal(state.candidates.length > 9, true);
-  assert.equal(state.candidates.slice(0, 9).some((item) => item.text === 'ㄧˉ'), true);
+  assert.equal(state.candidates.length > 10, true);
+  assert.equal(state.candidates.slice(0, 10).some((item) => item.text === 'ㄧˉ'), true);
   const index = state.candidates.findIndex((item) => item.text === 'ㄧˉ');
   composer.chooseCandidate(index);
   assert.equal(composer.getState().composition, 'ㄧˉ');

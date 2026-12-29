@@ -8,7 +8,7 @@
 
 namespace HsiaoHua {
 
-constexpr int kCandidatePageSize = 9;
+constexpr int kCandidatePageSize = 10;
 
 struct KeyEvent {
   std::string key;

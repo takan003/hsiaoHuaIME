@@ -116,16 +116,20 @@ function New-ModeIcon([string]$glyph, [bool]$fullWidth, [bool]$darkTheme = $fals
     param($graphics, $size)
     $pad = [Math]::Max(1, [int][Math]::Round($size * 0.04))
     $badge = [Math]::Max(7, [int][Math]::Round($size * 0.42))
+    $glyphArea = [Math]::Max(8, $size - [int][Math]::Round($badge * 0.55))
+    $glyphSize = [Math]::Max(10, [int][Math]::Round($glyphArea * 0.96))
+    $glyphRect = New-Object System.Drawing.RectangleF 0, 0, $glyphArea, $glyphArea
     if ($darkTheme) {
-      $glyphArea = [Math]::Max(8, $size - [int][Math]::Round($badge * 0.55))
-      $glyphSize = [Math]::Max(10, [int][Math]::Round($glyphArea * 0.96))
-      $glyphRect = New-Object System.Drawing.RectangleF 0, 0, $glyphArea, $glyphArea
+      $glyphColor = [System.Drawing.Color]::White
+      $outline = [System.Drawing.Color]::FromArgb(170, 0, 0, 0)
+      $strong = [System.Drawing.Color]::White
+      $dim = [System.Drawing.Color]::FromArgb(96, 96, 96)
     } else {
-      $glyphArea = [Math]::Max(8, $size - ($pad * 2))
-      $glyphSize = [Math]::Max(11, [Math]::Min($glyphArea + 1, [int][Math]::Round($size * 0.84)))
-      $glyphRect = New-Object System.Drawing.RectangleF $pad, $pad, $glyphArea, $glyphArea
+      $glyphColor = [System.Drawing.Color]::FromArgb(24, 24, 24)
+      $outline = [System.Drawing.Color]::FromArgb(170, 255, 255, 255)
+      $strong = [System.Drawing.Color]::FromArgb(24, 24, 24)
+      $dim = [System.Drawing.Color]::FromArgb(144, 144, 144)
     }
-    $outline = [System.Drawing.Color]::FromArgb(170, 0, 0, 0)
     foreach ($dx in @(-1, 0, 1)) {
       foreach ($dy in @(-1, 0, 1)) {
         if ($dx -eq 0 -and $dy -eq 0) { continue }
@@ -134,45 +138,21 @@ function New-ModeIcon([string]$glyph, [bool]$fullWidth, [bool]$darkTheme = $fals
         $graphics.ResetTransform()
       }
     }
-    Draw-CenteredGlyph $graphics $glyphRect $glyph ([System.Drawing.Color]::White) $glyphSize
+    Draw-CenteredGlyph $graphics $glyphRect $glyph $glyphColor $glyphSize
 
     $bx = $size - $pad - $badge
     $by = $size - $pad - $badge
-    $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::White)
-    if ($darkTheme) {
-      $half = [Math]::Max(1, [int][Math]::Floor($badge / 2.0))
-      if ($fullWidth) {
-        $graphics.FillRectangle($white, $bx, $by, $badge, $badge)
-      } else {
-        $shade = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(96, 96, 96))
-        $graphics.FillRectangle($white, $bx, $by, $half, $badge)
-        $graphics.FillRectangle($shade, $bx + $half, $by, $badge - $half, $badge)
-        $shade.Dispose()
-      }
-      $white.Dispose()
-      return
-    }
-    $border = [Math]::Max(1, [int][Math]::Round($size / 32.0))
-    $dark = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(240, 24, 24, 24))
-    $graphics.FillRectangle($dark, $bx, $by, $badge, $badge)
-    $ix = $bx + $border
-    $iy = $by + $border
-    $inner = $badge - ($border * 2)
-    if ($inner -lt 1) { $inner = 1 }
+    $strongBrush = New-Object System.Drawing.SolidBrush $strong
     if ($fullWidth) {
-      $graphics.FillRectangle($white, $ix, $iy, $inner, $inner)
+      $graphics.FillRectangle($strongBrush, $bx, $by, $badge, $badge)
     } else {
-      # Draw a full white outline so the empty right half stays visible on dark taskbars.
-      $graphics.FillRectangle($white, $ix, $iy, $inner, $border)
-      $graphics.FillRectangle($white, $ix, $iy + $inner - $border, $inner, $border)
-      $graphics.FillRectangle($white, $ix, $iy, $border, $inner)
-      $graphics.FillRectangle($white, $ix + $inner - $border, $iy, $border, $inner)
-      $interior = [Math]::Max(1, $inner - ($border * 2))
-      $half = [Math]::Max(1, [int][Math]::Floor($interior / 2.0))
-      $graphics.FillRectangle($white, $ix + $border, $iy + $border, $half, $interior)
+      $half = [Math]::Max(1, [int][Math]::Floor($badge / 2.0))
+      $dimBrush = New-Object System.Drawing.SolidBrush $dim
+      $graphics.FillRectangle($strongBrush, $bx, $by, $half, $badge)
+      $graphics.FillRectangle($dimBrush, $bx + $half, $by, $badge - $half, $badge)
+      $dimBrush.Dispose()
     }
-    $dark.Dispose()
-    $white.Dispose()
+    $strongBrush.Dispose()
   }
 }
 

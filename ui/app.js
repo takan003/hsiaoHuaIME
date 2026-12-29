@@ -53,6 +53,11 @@ const HOTKEY_LABELS = [
 ];
 
 const UPDATE_NOTES = [
+  { at: '2026.12.29 10:12', text: '版本更新為 1.0.7：修正一些已知問題、更新全形／半形切換圖示、整理候選字／詞選單排版。' },
+  { at: '2026.12.29 10:00', text: '候選字選單每個候選字或詞的間距增加 1/4，讓選單更寬鬆易讀。' },
+  { at: '2026.12.29 09:39', text: '候選字選單間距縮小 1/3，每頁最多 10 個候選字或詞；上下鍵在第 1 個或最後 1 個再按時會換頁，不再於同頁循環。' },
+  { at: '2026.12.29 09:35', text: '淺色工作列的半形／全形圖示改為與深色款一致的無外框樣式：半形為左半深色、右半灰色，全形為整格深色。' },
+  { at: '2026.12.28 15:26', text: '修正密碼欄位：遇到密碼或 PIN 輸入欄位時自動放行一般英數字元，不再進入中文組字。' },
   { at: '2026.12.28 12:59', text: '版本更新為 1.0.6：修正一些已知問題、部分常用詞彙亂選字，並改善全／半形圖示辨識。' },
   { at: '2026.12.28 12:23', text: '深色工作列改用無白框的專用圖示：半形為左半白、右半深灰，全形為整格白色，不再有粗白輪廓線。' },
   { at: '2026.12.28 12:19', text: '再調整全半形角標：半形白色外框內保留更大的深色右半區塊，深色工作列下更容易分辨。' },
@@ -528,7 +533,7 @@ function versionNumber(value) {
 }
 
 function renderInstalledVersion(installed, newer) {
-  const text = versionNumber(installed) || '1.0.6';
+  const text = versionNumber(installed) || '1.0.7';
   document.querySelectorAll('.installed-version').forEach((node) => {
     node.replaceChildren(document.createTextNode(text));
     if (!newer) return;
@@ -562,7 +567,7 @@ async function checkLatestVersion() {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
-    renderInstalledVersion('1.0.6', false);
+    renderInstalledVersion('1.0.7', false);
     document.querySelectorAll('.version-download').forEach((row) => {
       row.hidden = true;
     });
