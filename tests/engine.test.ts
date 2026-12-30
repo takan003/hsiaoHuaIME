@@ -524,6 +524,23 @@ test('candidate habit prefers the character the user chose in candidates', () =>
   assert.equal(again.getState().candidates[0]?.text, '已');
 });
 
+test('dictionary phrases beat single-character habits', () => {
+  const habits = emptyHabits();
+  habits.chars['ㄨㄟˋ'] = { 位: 4, 為: 1 };
+  habits.chars['ㄧˊ'] = { 移: 2 };
+  habits.chars['ㄌㄡˋ'] = { 漏: 1 };
+  const composer = new Composer(dict);
+  composer.configure(
+    { ...DEFAULT_SETTINGS, candidateHabit: true, association: 'forward-then-backward' },
+    habits,
+    [],
+  );
+  type(composer, ['j', 'o', '4', 'x', 'k', '7', '1', 'u', '4', 'a', 'u', '0', '3', 'u', '.', '3', 'n', 'j', 'i', '3', 'u', '6', 'x', '.', '4']);
+  assert.equal(composer.getState().composition, '為了避免有所遺漏');
+  composer.handleKey({ key: 'ArrowDown' });
+  assert.equal(composer.getState().candidates[0]?.text, '遺漏');
+});
+
 test('a chosen phrase becomes the default conversion next time', () => {
   const habits = emptyHabits();
   const first = new Composer(dict);

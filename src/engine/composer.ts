@@ -808,6 +808,29 @@ export class Composer {
       const incoming = [...states[i]!.values()];
       if (incoming.length === 0) continue;
       const currentSlot = this.slots[i]!;
+      let startsPhrase = false;
+      if (!hardFrozen(i) && !currentSlot.literal) {
+        const spanReadings: string[] = [currentSlot.builder.reading];
+        let spanLoose = currentSlot.loose;
+        for (let len = 2; len <= Math.min(6, n - i); len += 1) {
+          const nextSlot = this.slots[i + len - 1]!;
+          if (hardFrozen(i + len - 1)) break;
+          spanReadings.push(nextSlot.builder.reading);
+          spanLoose = spanLoose || nextSlot.loose;
+          const phraseOptions = this.dict
+            .candidatesFor(spanReadings, spanLoose)
+            .some(
+              (item) =>
+                [...item.text].length === len &&
+                /^[\p{Script=Han}]+$/u.test(item.text) &&
+                !this.dict.isRare(item.text),
+            );
+          if (phraseOptions) {
+            startsPhrase = true;
+            break;
+          }
+        }
+      }
 
       for (const state of incoming) {
         if (hardFrozen(i)) {
@@ -855,7 +878,7 @@ export class Composer {
           // but 詞+語 → 詞語 must still win over 與).
           const afterPhrase = i > 0 && Boolean(this.slots[i - 1]?.fromPhrase) && len === 1;
           let primary: string | undefined;
-          if (afterPhrase) {
+          if (afterPhrase && !startsPhrase) {
             const prev = this.slots[i - 1]!;
             const pairExists = this.dict
               .candidatesFor([prev.builder.reading, readings[0] ?? ''], prev.loose || Boolean(span[0]?.loose))
@@ -876,6 +899,12 @@ export class Composer {
             const keepPhrase =
               fromDictionary && len > 1 && text === span.map((slot) => slot.text).join('') ? 1.5 : 0;
             const unitBoost = len === 1 && unitChars.includes(text) && isNumeralChar(previous) ? 4 : 0;
+            const habitScore =
+              len === 1
+                ? startsPhrase
+                  ? 0
+                  : this.dict.habitBonus(text, habitReading, 6)
+                : this.dict.habitBonus(text, habitReading, 6) + this.dict.charHabitBonus(text, readings, 6);
             remember(i + len, {
               score:
                 state.score +
@@ -884,8 +913,7 @@ export class Composer {
                 (fromDictionary ? 12 * (len - 1) : 0) +
                 keepPhrase +
                 unitBoost +
-                this.dict.habitBonus(text, habitReading, 6) +
-                (len > 1 ? this.dict.charHabitBonus(text, readings, 6) : 0) +
+                habitScore +
                 (primary && text === primary ? 8 : 0),
               prevPos: i,
               prevChar: state.lastChar,
@@ -996,6 +1024,26 @@ export class Composer {
     }
 
     this.candidates = chars.length ? [chars[0]!, ...phrases, ...chars.slice(1)] : phrases;
+    for (let index = 0; index < this.candidates.length; index += 1) {
+      const item = this.candidates[index]!;
+      if (item.start === undefined || item.start >= this.cursor) continue;
+      const itemChars = [...item.text];
+      if (item.start + itemChars.length - 1 !== this.cursor) continue;
+      let matches = true;
+      for (let offset = 0; offset < itemChars.length; offset += 1) {
+        if ((this.slots[item.start + offset]?.text ?? '') !== itemChars[offset]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        if (index > 0) {
+          const [chosen] = this.candidates.splice(index, 1);
+          if (chosen) this.candidates.unshift(chosen);
+        }
+        break;
+      }
+    }
     const targetSlot = this.slots[this.cursor];
     const unitChars = preferredUnitChars(targetSlot?.builder.reading ?? '', Boolean(targetSlot?.loose));
     if (unitChars.length && isNumeralChar(this.precedingChar(this.cursor))) {

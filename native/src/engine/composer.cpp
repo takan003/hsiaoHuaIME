@@ -995,6 +995,29 @@ void Composer::ConvertRange(const std::string& precedingChar) {
     for (const auto& item : states[static_cast<size_t>(i)]) incoming.push_back(item.second);
     if (incoming.empty()) continue;
     const Slot& currentSlot = slots_[static_cast<size_t>(i)];
+    bool startsPhrase = false;
+    if (!hardFrozen(i) && !currentSlot.literal) {
+      std::vector<std::string> spanReadings{currentSlot.builder.Reading()};
+      bool spanLoose = currentSlot.loose;
+      for (int len = 2; len <= std::min(6, n - i); ++len) {
+        const Slot& nextSlot = slots_[static_cast<size_t>(i + len - 1)];
+        if (hardFrozen(i + len - 1)) break;
+        spanReadings.push_back(nextSlot.builder.Reading());
+        spanLoose = spanLoose || nextSlot.loose;
+        const auto phraseOptions = dict_->CandidatesFor(spanReadings, spanLoose);
+        bool foundPhrase = false;
+        for (const auto& item : phraseOptions) {
+          if (static_cast<int>(Utf8Chars(item.text).size()) == len && IsHanOnly(item.text) && !dict_->IsRare(item.text)) {
+            foundPhrase = true;
+            break;
+          }
+        }
+        if (foundPhrase) {
+          startsPhrase = true;
+          break;
+        }
+      }
+    }
 
     for (const auto& state : incoming) {
       if (hardFrozen(i)) {
@@ -1082,7 +1105,8 @@ void Composer::ConvertRange(const std::string& precedingChar) {
         // form a dictionary word with the previous syllable (何必+問, not 文;
         // but 詞+語 → 詞語 must still win over 與).
         std::string primary;
-        if (len == 1 && i > 0 && slots_[static_cast<size_t>(i - 1)].fromPhrase && !readings.empty()) {
+        if (len == 1 && i > 0 && slots_[static_cast<size_t>(i - 1)].fromPhrase && !readings.empty() &&
+            !startsPhrase) {
           const Slot& prev = slots_[static_cast<size_t>(i - 1)];
           bool pairExists = false;
           for (const auto& item : dict_->CandidatesFor({prev.builder.Reading(), readings[0]}, prev.loose || slots_[static_cast<size_t>(i)].loose)) {
@@ -1129,12 +1153,14 @@ void Composer::ConvertRange(const std::string& precedingChar) {
                       std::find(unitChars.begin(), unitChars.end(), text) != unitChars.end()
                   ? 4.0
                   : 0.0;
+          const double habitScore =
+              len == 1
+                  ? (startsPhrase ? 0.0 : dict_->HabitBonus(text, habitReading, 6.0))
+                  : dict_->HabitBonus(text, habitReading, 6.0) + dict_->CharHabitBonus(text, readings, 6.0);
           PathState next;
           next.score = state.score + ContextScore(state.lastChar, text, i + len, readings, loose) +
                        0.18 * dict_->ScoreForConversion(text, readings.empty() ? "" : readings[0], loose) +
-                       (fromDictionary ? 12.0 * (len - 1) : 0.0) + keepPhrase + unitBoost +
-                       dict_->HabitBonus(text, habitReading, 6.0) +
-                       (len > 1 ? dict_->CharHabitBonus(text, readings, 6.0) : 0.0) +
+                       (fromDictionary ? 12.0 * (len - 1) : 0.0) + keepPhrase + unitBoost + habitScore +
                        (!primary.empty() && text == primary ? 8.0 : 0.0);
           next.prevPos = i;
           next.prevChar = state.lastChar;
@@ -1264,6 +1290,27 @@ void Composer::OpenCandidates() {
   if (!chars.empty()) candidates_.push_back(chars.front());
   candidates_.insert(candidates_.end(), phrases.begin(), phrases.end());
   if (chars.size() > 1) candidates_.insert(candidates_.end(), chars.begin() + 1, chars.end());
+  for (size_t index = 0; index < candidates_.size(); ++index) {
+    const Candidate& item = candidates_[index];
+    if (item.start < 0 || item.start >= cursor_) continue;
+    const auto itemChars = Utf8Chars(item.text);
+    if (item.start + static_cast<int>(itemChars.size()) - 1 != cursor_) continue;
+    bool matches = true;
+    for (size_t offset = 0; offset < itemChars.size(); ++offset) {
+      if (slots_[static_cast<size_t>(item.start + static_cast<int>(offset))].text != itemChars[offset]) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      if (index > 0) {
+        Candidate chosen = item;
+        candidates_.erase(candidates_.begin() + static_cast<std::ptrdiff_t>(index));
+        candidates_.insert(candidates_.begin(), chosen);
+      }
+      break;
+    }
+  }
   {
     const Slot& target = slots_[static_cast<size_t>(cursor_)];
     const auto unitChars = PreferredUnitChars(target.builder.Reading(), target.loose);

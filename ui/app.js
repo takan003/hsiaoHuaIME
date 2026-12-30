@@ -53,6 +53,8 @@ const HOTKEY_LABELS = [
 ];
 
 const UPDATE_NOTES = [
+  { at: '2026.12.30 10:49', text: '版本更新為 1.0.9：修正嚴重的選詞錯誤問題。' },
+  { at: '2026.12.30 10:37', text: '修正常見詞語被單字慣用搶走：像「為了」「遺漏」等詞典詞語會優先於先前選過的單字，不再變成「位了」「移漏」；開啟候選清單時也會把目前的詞語排在第一位。' },
   { at: '2026.12.30 09:26', text: '版本更新為 1.0.8：修改一些已知問題，並處理常見單位詞、日期時間與慣用字詞等相關字詞選用問題。' },
   { at: '2026.12.30 09:15', text: '日期時間組合詞彙：輸入「年月日時分、年月日至月日、月日至月日」或混打阿拉伯數字／中文數字時，預設轉成正確的日期時間單位，不再變成同音字；也支援先打單位再插入數字。' },
   { at: '2026.12.30 09:03', text: '修正選字後的慣用學習：選過的字詞會自動成為之後的預設選字，選過的詞語也會記入我的詞頻表；慣用學習改為預設開啟。' },
@@ -537,7 +539,7 @@ function versionNumber(value) {
 }
 
 function renderInstalledVersion(installed, newer) {
-  const text = versionNumber(installed) || '1.0.8';
+  const text = versionNumber(installed) || '1.0.9';
   document.querySelectorAll('.installed-version').forEach((node) => {
     node.replaceChildren(document.createTextNode(text));
     if (!newer) return;
@@ -571,7 +573,7 @@ async function checkLatestVersion() {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
-    renderInstalledVersion('1.0.8', false);
+    renderInstalledVersion('1.0.9', false);
     document.querySelectorAll('.version-download').forEach((row) => {
       row.hidden = true;
     });
