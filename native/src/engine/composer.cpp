@@ -17,18 +17,223 @@ bool IsAsciiLetter(const std::string& key) {
 
 bool IsDigit19(const std::string& key) { return key.size() == 1 && key[0] >= '1' && key[0] <= '9'; }
 
-bool StartsWithNumeral(const std::string& text) {
-  const auto chars = Utf8Chars(text);
-  if (chars.empty()) return false;
-  const std::string& first = chars.front();
-  if (first.size() == 1 && first[0] >= '0' && first[0] <= '9') return true;
+bool IsNumeralChar(const std::string& character) {
+  if (character.size() == 1 && character[0] >= '0' && character[0] <= '9') return true;
   static const char* kNumerals[] = {"０", "１", "２", "３", "４", "５", "６", "７", "８", "９", "零", "〇", "一", "二",
                                     "三", "四", "五", "六", "七", "八", "九", "十", "百", "千", "萬", "億", "兩", "壹",
                                     "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖", "拾", "佰", "仟"};
   for (const char* numeral : kNumerals) {
-    if (first == numeral) return true;
+    if (character == numeral) return true;
   }
   return false;
+}
+
+bool StartsWithNumeral(const std::string& text) {
+  const auto chars = Utf8Chars(text);
+  return !chars.empty() && IsNumeralChar(chars.front());
+}
+
+// Common measure words / units that follow Arabic or Chinese numerals.
+std::vector<std::string> PreferredUnitChars(const std::string& reading, bool loose) {
+  if (reading.empty()) return {};
+  struct UnitEntry {
+    const char* reading;
+    const char* chars;
+  };
+  static const UnitEntry kUnits[] = {
+      {"ㄍㄜˋ", "個"},
+      {"ㄍㄜ˙", "個"},
+      {"ㄒㄧㄤˋ", "項"},
+      {"ㄊㄧㄠˊ", "條"},
+      {"ㄓㄨㄥˇ", "種"},
+      {"ㄨㄟˋ", "位"},
+      {"ㄇㄧㄥˊ", "名"},
+      {"ㄐㄧㄢˋ", "件"},
+      {"ㄈㄣˋ", "份"},
+      {"ㄘˋ", "次"},
+      {"ㄏㄨㄟˊ", "回"},
+      {"ㄅㄧㄢˋ", "遍"},
+      {"ㄙㄨㄟˋ", "歲"},
+      {"ㄋㄧㄢˊ", "年"},
+      {"ㄩㄝˋ", "月"},
+      {"ㄖˋ", "日"},
+      {"ㄓㄡ", "週周"},
+      {"ㄈㄣ", "分"},
+      {"ㄇㄧㄠˇ", "秒"},
+      {"ㄩㄢˊ", "元員圓"},
+      {"ㄎㄨㄞˋ", "塊"},
+      {"ㄐㄧㄠˇ", "角腳"},
+      {"ㄎㄜˋ", "克課刻"},
+      {"ㄐㄧㄣ", "斤"},
+      {"ㄔˇ", "尺"},
+      {"ㄌㄧˇ", "里"},
+      {"ㄕㄥ", "升聲"},
+      {"ㄉㄨˋ", "度"},
+      {"ㄧㄝˋ", "頁夜葉"},
+      {"ㄓㄤ", "張章"},
+      {"ㄓ", "支隻枝"},
+      {"ㄊㄞˊ", "台臺"},
+      {"ㄌㄧㄤˋ", "輛"},
+      {"ㄐㄧㄚˋ", "架"},
+      {"ㄊㄡˊ", "頭"},
+      {"ㄆㄧˇ", "匹"},
+      {"ㄕㄨㄤ", "雙"},
+      {"ㄉㄨㄟˋ", "對隊"},
+      {"ㄗㄨˇ", "組"},
+      {"ㄆㄧ", "批"},
+      {"ㄒㄧㄤ", "箱鄉"},
+      {"ㄏㄜˊ", "盒"},
+      {"ㄅㄠ", "包"},
+      {"ㄉㄞˋ", "袋"},
+      {"ㄆㄧㄥˊ", "瓶"},
+      {"ㄅㄟ", "杯"},
+      {"ㄨㄢˇ", "碗晚"},
+      {"ㄆㄢˊ", "盤"},
+      {"ㄘㄢ", "餐"},
+      {"ㄉㄠˋ", "道"},
+      {"ㄊㄧˊ", "題"},
+      {"ㄐㄧㄝˊ", "節"},
+      {"ㄉㄨㄢˋ", "段"},
+      {"ㄐㄩˋ", "句"},
+      {"ㄗˋ", "字"},
+      {"ㄏㄤˊ", "行"},
+      {"ㄌㄧㄝˋ", "列"},
+      {"ㄆㄞˊ", "排"},
+      {"ㄏㄠˋ", "號"},
+      {"ㄌㄡˊ", "樓"},
+      {"ㄘㄥˊ", "層"},
+      {"ㄐㄧㄢ", "間"},
+      {"ㄏㄨˋ", "戶"},
+      {"ㄐㄧㄚ", "家"},
+      {"ㄙㄨㄛˇ", "所"},
+      {"ㄙㄠ", "艘"},
+      {"ㄅㄢ", "班"},
+      {"ㄔㄤˇ", "場廠"},
+      {"ㄐㄩˊ", "局"},
+      {"ㄌㄨㄣˊ", "輪"},
+      {"ㄆㄞ", "拍"},
+      {"ㄈㄚ", "發"},
+      {"ㄇㄟˊ", "枚"},
+      {"ㄎㄜ", "顆棵科"},
+      {"ㄌㄧˋ", "粒例"},
+      {"ㄆㄧㄢˋ", "片"},
+      {"ㄍㄣ", "根"},
+      {"ㄅㄚˇ", "把"},
+      {"ㄇㄧㄢˋ", "面"},
+      {"ㄕㄢˋ", "扇"},
+      {"ㄈㄨˊ", "幅"},
+      {"ㄈㄨˋ", "副"},
+      {"ㄊㄠˋ", "套"},
+      {"ㄑㄩㄣˊ", "群"},
+      {"ㄉㄨㄟ", "堆"},
+      {"ㄔㄨㄢˋ", "串"},
+      {"ㄕㄨˋ", "束"},
+      {"ㄐㄩㄢˇ", "捲"},
+      {"ㄎㄨㄣˇ", "捆"},
+      {"ㄓㄣˋ", "陣鎮"},
+      {"ㄈㄢ", "番"},
+      {"ㄊㄤˋ", "趟"},
+      {"ㄗㄠ", "遭"},
+      {"ㄒㄧㄚˋ", "下"},
+      {"ㄑㄩㄢˊ", "拳"},
+      {"ㄉㄠ", "刀"},
+      {"ㄓㄣ", "針"},
+      {"ㄒㄧㄢˋ", "線縣"},
+      {"ㄉㄧ", "滴"},
+      {"ㄎㄡˇ", "口"},
+      {"ㄖㄣˊ", "人"},
+      {"ㄌㄧㄢˊ", "連"},
+      {"ㄧㄥˊ", "營"},
+      {"ㄕ", "師"},
+      {"ㄌㄩˇ", "旅"},
+      {"ㄊㄨㄢˊ", "團"},
+      {"ㄐㄩㄣ", "軍"},
+      {"ㄕㄥˇ", "省"},
+      {"ㄕˋ", "市式室"},
+      {"ㄑㄩ", "區"},
+      {"ㄘㄨㄣ", "村"},
+      {"ㄌㄧㄣˊ", "鄰"},
+      {"ㄍㄨㄢˇ", "館"},
+      {"ㄉㄧㄢˋ", "店"},
+      {"ㄒㄧㄠˋ", "校"},
+      {"ㄒㄧˋ", "系"},
+      {"ㄐㄧㄝˋ", "屆"},
+      {"ㄑㄧˊ", "期"},
+      {"ㄖㄣˋ", "任"},
+      {"ㄉㄧㄢˇ", "點"},
+      {"ㄐㄧˊ", "級"},
+      {"ㄉㄥˇ", "等"},
+      {"ㄌㄟˋ", "類"},
+      {"ㄎㄨㄢˇ", "款"},
+      {"ㄒㄧㄥˊ", "型"},
+      {"ㄧㄤˋ", "樣"},
+      {"ㄇㄨˋ", "目"},
+      {"ㄗㄜˊ", "則"},
+      {"ㄢˋ", "案"},
+      {"ㄨㄣˋ", "問"},
+      {"ㄇㄚˇ", "碼"},
+      {"ㄆㄧㄢ", "篇"},
+      {"ㄌㄢˊ", "欄"},
+      {"ㄍㄜˊ", "格"},
+  };
+  for (const auto& entry : kUnits) {
+    if (reading == entry.reading) return Utf8Chars(entry.chars);
+  }
+  if (!loose && HasTone(reading)) return {};
+  const std::string base = StripTone(reading);
+  std::vector<std::string> result;
+  for (const auto& entry : kUnits) {
+    if (StripTone(entry.reading) != base) continue;
+    for (const auto& character : Utf8Chars(entry.chars)) {
+      if (std::find(result.begin(), result.end(), character) == result.end()) result.push_back(character);
+    }
+  }
+  return result;
+}
+
+const char* DateUnitChar(const std::string& reading) {
+  struct Entry {
+    const char* reading;
+    const char* character;
+  };
+  static const Entry kUnits[] = {
+      {"ㄋㄧㄢˊ", "年"}, {"ㄩㄝˋ", "月"}, {"ㄖˋ", "日"}, {"ㄈㄣ", "分"}, {"ㄇㄧㄠˇ", "秒"},
+      {"ㄓˋ", "至"},   {"ㄉㄧㄢˇ", "點"}, {"ㄏㄠˋ", "號"}, {"ㄎㄜˋ", "刻"},
+  };
+  for (const auto& entry : kUnits) {
+    if (reading == entry.reading) return entry.character;
+  }
+  return nullptr;
+}
+
+const char* DateNumeralChar(const std::string& reading) {
+  struct Entry {
+    const char* reading;
+    const char* character;
+  };
+  static const Entry kNumerals[] = {
+      {"ㄧ", "一"},       {"ㄦˋ", "二"},     {"ㄙㄢ", "三"},     {"ㄙˋ", "四"},     {"ㄨˇ", "五"},
+      {"ㄌㄧㄡˋ", "六"}, {"ㄑㄧ", "七"},     {"ㄅㄚ", "八"},     {"ㄐㄧㄡˇ", "九"}, {"ㄅㄞˇ", "百"},
+      {"ㄑㄧㄢ", "千"},   {"ㄨㄢˋ", "萬"},   {"ㄧˋ", "億"},      {"ㄌㄧㄥˊ", "〇"}, {"ㄌㄧㄤˇ", "兩"},
+  };
+  for (const auto& entry : kNumerals) {
+    if (reading == entry.reading) return entry.character;
+  }
+  return nullptr;
+}
+
+bool IsDateDigitText(const std::string& text) {
+  const auto chars = Utf8Chars(text);
+  if (chars.empty()) return false;
+  for (const auto& character : chars) {
+    if (character.size() == 1 && character[0] >= '0' && character[0] <= '9') continue;
+    if (character == "０" || character == "１" || character == "２" || character == "３" || character == "４" ||
+        character == "５" || character == "６" || character == "７" || character == "８" || character == "９") {
+      continue;
+    }
+    return false;
+  }
+  return true;
 }
 
 bool IsReadingCandidate(const std::string& text) {
@@ -486,6 +691,7 @@ void Composer::ChooseCandidate(int index) {
   if (!splitAcrossSlots) {
     slots_[static_cast<size_t>(start)].text = chosen.text;
     slots_[static_cast<size_t>(start)].locked = true;
+    slots_[static_cast<size_t>(start)].fromPhrase = chars.size() > 1;
     if (readingChoice) slots_[static_cast<size_t>(start)].literal = true;
     if (end > start + 1) slots_.erase(slots_.begin() + start + 1, slots_.begin() + end);
     if (!readingChoice) {
@@ -504,6 +710,7 @@ void Composer::ChooseCandidate(int index) {
   for (int i = start; i < end; ++i) {
     slots_[static_cast<size_t>(i)].text = chars[static_cast<size_t>(i - start)];
     slots_[static_cast<size_t>(i)].locked = true;
+    if (chars.size() > 1) slots_[static_cast<size_t>(i)].fromPhrase = true;
   }
   dict_->Learn(chosen.text);
   dict_->Remember(chosen.reading, chosen.text);
@@ -652,21 +859,33 @@ void Composer::ConvertUnlocked() {
   if (slots_.empty()) return;
   std::vector<Slot> original = slots_;
   std::vector<Slot> rebuilt;
+  std::string preceding;
+  {
+    const auto tail = Utf8Chars(committedTail_);
+    if (!tail.empty()) preceding = tail.back();
+  }
   size_t index = 0;
   while (index < original.size()) {
     if (original[index].literal) {
       rebuilt.push_back(original[index]);
+      const auto literalChars = Utf8Chars(original[index].text);
+      if (!literalChars.empty()) preceding = literalChars.back();
       index += 1;
       continue;
     }
     size_t end = index;
     while (end < original.size() && !original[end].literal) end += 1;
     slots_.assign(original.begin() + static_cast<long>(index), original.begin() + static_cast<long>(end));
-    ConvertRange();
+    ConvertRange(preceding);
+    if (!slots_.empty()) {
+      const auto convertedChars = Utf8Chars(slots_.back().text);
+      if (!convertedChars.empty()) preceding = convertedChars.back();
+    }
     rebuilt.insert(rebuilt.end(), slots_.begin(), slots_.end());
     index = end;
   }
   slots_ = std::move(rebuilt);
+  ApplyDateTimeUnits();
   ApplyOrdinalDi();
 }
 
@@ -693,7 +912,7 @@ double Composer::ContextScore(const std::string& prev, const std::string& text, 
   return backward + 0.35 * forward;
 }
 
-void Composer::ConvertRange() {
+void Composer::ConvertRange(const std::string& precedingChar) {
   const int n = static_cast<int>(slots_.size());
   if (n == 0) return;
   int freezeEnd = -1;
@@ -890,6 +1109,14 @@ void Composer::ConvertRange() {
             }
           }
         }
+        const std::string previous = i == 0 ? precedingChar : state.lastChar;
+        const auto unitChars =
+            len == 1 ? PreferredUnitChars(readings.empty() ? "" : readings[0], loose) : std::vector<std::string>{};
+        std::string habitReading;
+        for (size_t r = 0; r < readings.size(); ++r) {
+          if (r > 0) habitReading += ' ';
+          habitReading += readings[r];
+        }
         for (const auto& text : texts) {
           const auto chars = Utf8Chars(text);
           const bool fromDictionary =
@@ -897,10 +1124,17 @@ void Composer::ConvertRange() {
           std::string previousText;
           for (int offset = 0; offset < len; ++offset) previousText += slots_[static_cast<size_t>(i + offset)].text;
           const double keepPhrase = fromDictionary && len > 1 && text == previousText ? 1.5 : 0.0;
+          const double unitBoost =
+              len == 1 && IsNumeralChar(previous) &&
+                      std::find(unitChars.begin(), unitChars.end(), text) != unitChars.end()
+                  ? 4.0
+                  : 0.0;
           PathState next;
           next.score = state.score + ContextScore(state.lastChar, text, i + len, readings, loose) +
                        0.18 * dict_->ScoreForConversion(text, readings.empty() ? "" : readings[0], loose) +
-                       (fromDictionary ? 12.0 * (len - 1) : 0.0) + keepPhrase +
+                       (fromDictionary ? 12.0 * (len - 1) : 0.0) + keepPhrase + unitBoost +
+                       dict_->HabitBonus(text, habitReading, 6.0) +
+                       (len > 1 ? dict_->CharHabitBonus(text, readings, 6.0) : 0.0) +
                        (!primary.empty() && text == primary ? 8.0 : 0.0);
           next.prevPos = i;
           next.prevChar = state.lastChar;
@@ -1030,6 +1264,20 @@ void Composer::OpenCandidates() {
   if (!chars.empty()) candidates_.push_back(chars.front());
   candidates_.insert(candidates_.end(), phrases.begin(), phrases.end());
   if (chars.size() > 1) candidates_.insert(candidates_.end(), chars.begin() + 1, chars.end());
+  {
+    const Slot& target = slots_[static_cast<size_t>(cursor_)];
+    const auto unitChars = PreferredUnitChars(target.builder.Reading(), target.loose);
+    if (!unitChars.empty() && IsNumeralChar(PrecedingChar(cursor_))) {
+      const auto unit = std::find_if(candidates_.begin(), candidates_.end(), [&](const Candidate& item) {
+        return std::find(unitChars.begin(), unitChars.end(), item.text) != unitChars.end();
+      });
+      if (unit != candidates_.end() && unit != candidates_.begin()) {
+        Candidate chosen = *unit;
+        candidates_.erase(unit);
+        candidates_.insert(candidates_.begin(), chosen);
+      }
+    }
+  }
   if (cursor_ + 1 < static_cast<int>(slots_.size()) && StartsWithNumeral(slots_[static_cast<size_t>(cursor_ + 1)].text)) {
     const auto ordinal = std::find_if(candidates_.begin(), candidates_.end(), [](const Candidate& item) { return item.text == "第"; });
     if (ordinal != candidates_.end()) {
@@ -1044,6 +1292,105 @@ void Composer::OpenCandidates() {
   punctuationOpen_ = false;
   associationOpen_ = false;
   associationSeed_.clear();
+}
+
+void Composer::ApplyDateTimeUnits() {
+  if (slots_.empty()) return;
+  struct DateToken {
+    int index = 0;
+    int kind = 0;  // 0 other, 1 unit, 2 ambiguous ㄕˊ, 3 numeral, 4 literal digits
+    std::string unit;
+    std::string reading;
+  };
+  std::vector<DateToken> tokens;
+  tokens.reserve(slots_.size());
+  for (int i = 0; i < static_cast<int>(slots_.size()); ++i) {
+    const Slot& slot = slots_[static_cast<size_t>(i)];
+    DateToken token;
+    token.index = i;
+    if (slot.literal) {
+      token.kind = IsDateDigitText(slot.text) ? 4 : 0;
+    } else {
+      token.reading = slot.builder.Reading();
+      if (token.reading == "ㄕˊ") {
+        token.kind = 2;
+      } else if (const char* unit = DateUnitChar(token.reading)) {
+        token.kind = 1;
+        token.unit = unit;
+      } else if (DateNumeralChar(token.reading)) {
+        token.kind = 3;
+      }
+    }
+    tokens.push_back(token);
+  }
+  auto setText = [&](const DateToken& token, const std::string& text) {
+    Slot& slot = slots_[static_cast<size_t>(token.index)];
+    if (slot.literal || slot.locked) return;
+    slot.text = text;
+    slot.fromPhrase = false;
+  };
+
+  int cursor = 0;
+  const int tokenCount = static_cast<int>(tokens.size());
+  while (cursor < tokenCount) {
+    if (tokens[static_cast<size_t>(cursor)].kind == 0) {
+      ++cursor;
+      continue;
+    }
+    int end = cursor;
+    while (end < tokenCount && tokens[static_cast<size_t>(end)].kind != 0) ++end;
+    int unitCount = 0;
+    int ambigCount = 0;
+    bool hasRange = false;
+    for (int i = cursor; i < end; ++i) {
+      const DateToken& token = tokens[static_cast<size_t>(i)];
+      if (token.kind == 1 && token.unit != "至") ++unitCount;
+      if (token.kind == 2) ++ambigCount;
+      if (token.kind == 1 && token.unit == "至" && i > cursor && i + 1 < end) hasRange = true;
+    }
+    const bool strong = unitCount >= 2 || hasRange || (unitCount >= 1 && ambigCount >= 2);
+    if (strong) {
+      for (int i = cursor; i < end; ++i) {
+        const DateToken& token = tokens[static_cast<size_t>(i)];
+        if (token.kind == 1) {
+          setText(token, token.unit);
+          continue;
+        }
+        if (token.kind == 3) {
+          const char* mapped = DateNumeralChar(token.reading);
+          if (mapped) setText(token, mapped);
+          continue;
+        }
+        if (token.kind != 2) continue;
+        const DateToken* prev = i > cursor ? &tokens[static_cast<size_t>(i - 1)] : nullptr;
+        const DateToken* next = i + 1 < end ? &tokens[static_cast<size_t>(i + 1)] : nullptr;
+        auto isTimeUnit = [](const std::string& unit) { return unit == "分" || unit == "秒" || unit == "點"; };
+        std::string resolved = "十";
+        if (prev && prev->kind == 4) {
+          resolved = "時";
+        } else if (prev && prev->kind == 1) {
+          resolved = next && next->kind == 1 && isTimeUnit(next->unit) ? "時" : "十";
+        } else if (prev && (prev->kind == 3 || prev->kind == 2)) {
+          if (next && next->kind == 3) {
+            int look = i + 1;
+            while (look < end && (tokens[static_cast<size_t>(look)].kind == 3 ||
+                                  tokens[static_cast<size_t>(look)].kind == 2)) {
+              ++look;
+            }
+            const std::string nextUnit =
+                look < end && tokens[static_cast<size_t>(look)].kind == 1 ? tokens[static_cast<size_t>(look)].unit : "";
+            resolved = isTimeUnit(nextUnit) ? "時" : "十";
+          }
+        } else if (!prev) {
+          const std::string nextUnit =
+              next && next->kind == 1 ? next->unit : "";
+          resolved = isTimeUnit(nextUnit) ? "時" : "十";
+        }
+        setText(token, resolved);
+      }
+    }
+    cursor = end;
+  }
 }
 
 void Composer::ApplyOrdinalDi() {
@@ -1331,7 +1678,26 @@ void Composer::CommitComposition(bool convertPending) {
   if (!text.empty()) CommitText(text);
 }
 
-void Composer::CommitText(const std::string& text) { lastCommit_ += ToFullWidth(text, fullWidth_); }
+std::string Composer::PrecedingChar(int index) const {
+  for (int i = index - 1; i >= 0; --i) {
+    if (i >= static_cast<int>(slots_.size())) continue;
+    const auto chars = Utf8Chars(slots_[static_cast<size_t>(i)].text);
+    if (!chars.empty()) return chars.back();
+  }
+  const auto tail = Utf8Chars(committedTail_);
+  return tail.empty() ? "" : tail.back();
+}
+
+void Composer::CommitText(const std::string& text) {
+  const std::string output = ToFullWidth(text, fullWidth_);
+  lastCommit_ += output;
+  committedTail_ += output;
+  const auto chars = Utf8Chars(committedTail_);
+  if (chars.size() > 8) {
+    committedTail_.clear();
+    for (size_t i = chars.size() - 8; i < chars.size(); ++i) committedTail_ += chars[i];
+  }
+}
 
 bool Composer::IsComposing() const { return !slots_.empty() || !current_.Empty(); }
 

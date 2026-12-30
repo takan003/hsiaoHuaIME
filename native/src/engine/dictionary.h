@@ -33,6 +33,8 @@ class Dictionary {
   std::vector<std::string> LookupPhrases(const std::vector<std::string>& readings, bool loose) const;
   double Score(const std::string& text, const std::string& reading, bool loose = false) const;
   double ScoreForConversion(const std::string& text, const std::string& reading, bool loose = false) const;
+  double HabitBonus(const std::string& text, const std::string& reading, double weight = 8.0) const;
+  double CharHabitBonus(const std::string& text, const std::vector<std::string>& readings, double weight) const;
   bool IsRare(const std::string& text) const { return IsRareText(text); }
   double ReadingLogProb(const std::string& text, const std::string& reading, bool loose) const;
   double SequenceScore(const std::string& prev, const std::string& text, const std::vector<std::string>& readings = {},

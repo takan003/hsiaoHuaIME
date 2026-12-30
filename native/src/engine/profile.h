@@ -26,7 +26,7 @@ struct ImeSettings {
   std::string layout = "daqian";
   bool emoji = true;
   bool rareChars = true;
-  bool candidateHabit = false;
+  bool candidateHabit = true;
   std::string association = "forward";
   bool associationHabit = false;
   bool customHabit = false;

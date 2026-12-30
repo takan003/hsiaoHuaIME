@@ -436,24 +436,42 @@ double Dictionary::ReadingLogProb(const std::string& text, const std::string& re
   return std::log((static_cast<double>(rawFreq) + 1) / (totalChars_ + vocabSize_));
 }
 
-double Dictionary::Score(const std::string& text, const std::string& reading, bool loose) const {
-  double score = ScoreForConversion(text, reading, loose);
+double Dictionary::HabitBonus(const std::string& text, const std::string& reading, double weight) const {
+  int count = 0;
   if (settings_.candidateHabit) {
     const auto bucket = habits_.chars.find(reading);
     if (bucket != habits_.chars.end()) {
       const auto hit = bucket->second.find(text);
-      if (hit != bucket->second.end()) score += hit->second * 4;
+      if (hit != bucket->second.end()) count += hit->second;
     }
   }
   if (settings_.associationHabit) {
     const auto hit = habits_.phrases.find(text);
-    if (hit != habits_.phrases.end()) score += hit->second * 4;
+    if (hit != habits_.phrases.end()) count += hit->second;
   }
   if (settings_.customHabit) {
     const auto hit = habits_.custom.find(text);
-    if (hit != habits_.custom.end()) score += hit->second * 4;
+    if (hit != habits_.custom.end()) count += hit->second;
   }
-  return score;
+  return count * weight;
+}
+
+double Dictionary::CharHabitBonus(const std::string& text, const std::vector<std::string>& readings, double weight) const {
+  if (!settings_.candidateHabit) return 0.0;
+  const auto chars = Utf8Chars(text);
+  if (chars.size() <= 1 || chars.size() != readings.size()) return 0.0;
+  int count = 0;
+  for (size_t i = 0; i < chars.size(); ++i) {
+    const auto bucket = habits_.chars.find(readings[i]);
+    if (bucket == habits_.chars.end()) continue;
+    const auto hit = bucket->second.find(chars[i]);
+    if (hit != bucket->second.end()) count += hit->second;
+  }
+  return count * weight;
+}
+
+double Dictionary::Score(const std::string& text, const std::string& reading, bool loose) const {
+  return ScoreForConversion(text, reading, loose) + HabitBonus(text, reading);
 }
 
 double Dictionary::CharLogProb(const std::string& prev, const std::string& current) const {
@@ -520,7 +538,7 @@ std::vector<Candidate> Dictionary::CandidatesFor(const std::vector<std::string>&
     if (text.empty() || seen[text]) return;
     if (!settings_.emoji && HasEmoji(text)) return;
     seen[text] = true;
-    items.push_back(Candidate{text, reading, Score(raw, readings.empty() ? "" : readings[0], loose)});
+    items.push_back(Candidate{text, reading, Score(raw, reading, loose)});
   };
 
   for (const auto& raw : source) push(raw);
@@ -529,7 +547,7 @@ std::vector<Candidate> Dictionary::CandidatesFor(const std::vector<std::string>&
       if (seen[text]) continue;
       if (!settings_.emoji && HasEmoji(text)) continue;
       seen[text] = true;
-      items.push_back(Candidate{text, reading, Score(text, readings[0], loose)});
+      items.push_back(Candidate{text, reading, Score(text, reading, loose)});
     }
   }
 
@@ -586,8 +604,7 @@ std::vector<Candidate> Dictionary::Associate(const std::string& seed) const {
     if (!IsHanOnly(text)) return;
     if (!settings_.emoji && HasEmoji(text)) return;
     seen.insert(text);
-    const auto readingParts = SplitPhraseReading(reading);
-    items.push_back(Candidate{text, reading, Score(text, readingParts.empty() ? "" : readingParts.front())});
+    items.push_back(Candidate{text, reading, Score(text, reading)});
   };
   const auto bucket = phrasesByHead_.find(seedChars.front());
   if (bucket != phrasesByHead_.end()) {

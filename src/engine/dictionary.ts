@@ -161,11 +161,30 @@ export class Dictionary {
   }
 
   score(text: string, reading = '', loose = false): number {
-    return this.baseScore(text, reading, loose) + this.habitScore(text, reading);
+    return this.baseScore(text, reading, loose) + this.habitBonus(text, reading);
   }
 
-  // Conversion must follow dictionary phrases and frequency. Habit boosts stay
-  // on the candidate menu so a few uses of 意見 cannot block 顯而易見.
+  habitBonus(text: string, reading = '', weight = 8): number {
+    let count = 0;
+    if (this.settings.candidateHabit) count += this.habits.chars[reading]?.[text] ?? 0;
+    if (this.settings.associationHabit) count += this.habits.phrases[text] ?? 0;
+    if (this.settings.customHabit) count += this.habits.custom[text] ?? 0;
+    return count * weight;
+  }
+
+  charHabitBonus(text: string, readings: string[], weight = 8): number {
+    if (!this.settings.candidateHabit) return 0;
+    const chars = [...text];
+    if (chars.length <= 1 || chars.length !== readings.length) return 0;
+    let count = 0;
+    for (let i = 0; i < chars.length; i += 1) {
+      count += this.habits.chars[readings[i] ?? '']?.[chars[i] ?? ''] ?? 0;
+    }
+    return count * weight;
+  }
+
+  // Conversion uses dictionary phrase/frequency scores; Composer adds habitual
+  // preferences separately with lower priority than dictionary phrases.
   scoreForConversion(text: string, reading = '', loose = false): number {
     return this.baseScore(text, reading, loose);
   }
@@ -187,13 +206,6 @@ export class Dictionary {
     return this.big5.size > 0 && isRareText(text, this.big5);
   }
 
-  private habitScore(text: string, reading = ''): number {
-    let score = 0;
-    if (this.settings.candidateHabit) score += (this.habits.chars[reading]?.[text] ?? 0) * 4;
-    if (this.settings.associationHabit) score += (this.habits.phrases[text] ?? 0) * 4;
-    if (this.settings.customHabit) score += (this.habits.custom[text] ?? 0) * 4;
-    return score;
-  }
 
   charLogProb(prev: string, current: string): number {
     return this.charLogProbFor(prev, current, '');
@@ -234,7 +246,7 @@ export class Dictionary {
       if (!text || seen.has(text)) continue;
       if (!this.settings.emoji && hasEmoji(text)) continue;
       seen.add(text);
-      items.push({ text, reading, score: this.score(raw, readings[0] ?? '', loose) });
+      items.push({ text, reading, score: this.score(raw, reading, loose) });
     }
 
     if (readings.length === 1) {
@@ -242,7 +254,7 @@ export class Dictionary {
         if (seen.has(text)) continue;
         if (!this.settings.emoji && hasEmoji(text)) continue;
         seen.add(text);
-        items.push({ text, reading, score: this.score(text, readings[0] ?? '', loose) });
+        items.push({ text, reading, score: this.score(text, reading, loose) });
       }
     }
 
@@ -273,7 +285,7 @@ export class Dictionary {
       if (!/^[\p{Script=Han}]+$/u.test(text)) return;
       if (!this.settings.emoji && hasEmoji(text)) return;
       seen.add(text);
-      items.push({ text, reading, score: this.score(text, reading.split(' ')[0] ?? '') });
+      items.push({ text, reading, score: this.score(text, reading) });
     };
     for (const entry of this.phrasesByHead.get(head) ?? []) consider(entry.text, entry.reading);
     for (const item of this.custom) consider(item.text, item.reading);

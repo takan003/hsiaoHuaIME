@@ -69,7 +69,7 @@ class Composer {
   void HandleSpace();
   void FinalizeCurrent(bool loose);
   void ConvertUnlocked();
-  void ConvertRange();
+  void ConvertRange(const std::string& precedingChar);
   double ContextScore(const std::string& prev, const std::string& text, int end, const std::vector<std::string>& readings,
                       bool loose) const;
   void OpenCandidates();
@@ -77,6 +77,7 @@ class Composer {
   void ApplyAssociation(const Candidate& chosen);
   std::string AssociationSeedBeforeCaret() const;
   void LockSeedSlots(const std::string& seed);
+  void ApplyDateTimeUnits();
   void ApplyOrdinalDi();
   void PlaceReadingOnFirstPage();
   void OpenPunctuation();
@@ -92,6 +93,7 @@ class Composer {
   int TargetIndex() const;
   void CommitComposition(bool convertPending);
   void CommitText(const std::string& text);
+  std::string PrecedingChar(int index) const;
   bool IsComposing() const;
   void CloseCandidates();
 
@@ -108,6 +110,7 @@ class Composer {
   bool associationOpen_ = false;
   std::string associationSeed_;
   std::string lastCommit_;
+  std::string committedTail_;
   bool shiftArmed_ = false;
   bool shiftHeld_ = false;
   bool ctrlArmed_ = false;

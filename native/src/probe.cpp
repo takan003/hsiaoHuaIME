@@ -477,6 +477,86 @@ int wmain(int argc, wchar_t** argv) {
         }
       }
     }
+    {
+      struct UnitCase {
+        std::vector<std::string> keys;
+        std::string expected;
+      };
+      const std::vector<UnitCase> cases = {
+          {{"e", "k", "7"}, "個"},
+          {{"v", "u", ";", "4"}, "項"},
+          {{"w", "u", "l", "6"}, "條"},
+          {{"5", "j", "/", "3"}, "種"},
+      };
+      for (const auto& item : cases) {
+        HsiaoHua::Composer composer(&dict);
+        HsiaoHua::KeyEvent literal;
+        literal.key = "3";
+        literal.literal = true;
+        composer.HandleKey(literal);
+        TypeKeys(composer, item.keys);
+        if (composer.State().composition != item.expected) {
+          failures += Fail("numeral unit", composer.State().composition, item.expected);
+        }
+        composer.HandleKey(HsiaoHua::KeyEvent{"ArrowDown"});
+        const auto& candidates = composer.State().candidates;
+        if (candidates.empty() || candidates.front().text != item.expected) {
+          failures += Fail("numeral unit candidate", candidates.empty() ? "empty" : candidates.front().text, item.expected);
+        }
+      }
+      HsiaoHua::Composer mixed(&dict);
+      TypeKeys(mixed, {"s", "u", "3"});
+      HsiaoHua::KeyEvent literal;
+      literal.key = "3";
+      literal.literal = true;
+      mixed.HandleKey(literal);
+      TypeKeys(mixed, {"v", "u", ";", "4"});
+      if (mixed.State().composition != "你3項") {
+        failures += Fail("literal numeral unit", mixed.State().composition, "你3項");
+      }
+      HsiaoHua::Composer formal(&dict);
+      TypeKeys(formal, {"u", " "});
+      formal.HandleKey(HsiaoHua::KeyEvent{"ArrowDown"});
+      int yi = -1;
+      for (int i = 0; i < static_cast<int>(formal.State().candidates.size()); ++i) {
+        if (formal.State().candidates[static_cast<size_t>(i)].text == "壹") yi = i;
+      }
+      if (yi >= 0) formal.ChooseCandidate(yi);
+      TypeKeys(formal, {"v", "u", ";", "4"});
+      if (formal.State().composition != "壹項") {
+        failures += Fail("formal numeral unit", formal.State().composition, "壹項");
+      }
+    }
+    {
+      struct DateCase {
+        std::vector<std::string> keys;
+        std::string expected;
+      };
+      const std::vector<DateCase> cases = {
+          {{"s", "u", "0", "6", "m", ",", "4", "b", "4", "g", "6", "z", "p", " "}, "年月日時分"},
+          {{"s", "u", "0", "6", "m", ",", "4", "b", "4", "5", "4", "m", ",", "4", "b", "4"}, "年月日至月日"},
+          {{"m", ",", "4", "b", "4", "5", "4", "m", ",", "4", "b", "4"}, "月日至月日"},
+          {{"g", "6", "z", "p", "a", "u", "l", "3"}, "時分秒"},
+          {{"g", "6", "-", "4", "m", ",", "4", "5", "4", "u", " ", "m", ",", "4", "j", "3", "b", "4"},
+           "十二月至一月五日"},
+          {{"g", "6", "-", "4", "m", ",", "4", "n", "0", "g", "6", "b", "4"}, "十二月三十日"},
+          {{"n", "0", " ", "m", ",", "4", "u", " ", "b", "4"}, "三月一日"},
+          {{"n", "0", " ", "g", "6", "n", "0", " ", "g", "6", "z", "p", " "}, "三時三十分"},
+      };
+      for (const auto& item : cases) {
+        HsiaoHua::Composer composer(&dict);
+        TypeKeys(composer, item.keys);
+        if (composer.State().composition != item.expected) {
+          failures += Fail("date time units", composer.State().composition, item.expected);
+        }
+      }
+      HsiaoHua::Composer tenMinutes(&dict);
+      TypeKeys(tenMinutes, {"g", "6", "z", "p", " "});
+      if (tenMinutes.State().converted != "十分") failures += Fail("ten minutes", tenMinutes.State().converted, "十分");
+      HsiaoHua::Composer diary(&dict);
+      TypeKeys(diary, {"b", "4", "5", "4"});
+      if (diary.State().converted != "日誌") failures += Fail("diary", diary.State().converted, "日誌");
+    }
     if (failures == 0) std::cout << "native self-test passed\n";
     return failures == 0 ? 0 : 1;
   }

@@ -519,8 +519,26 @@ test('candidate habit prefers the character the user chose in candidates', () =>
   again.configure({ ...DEFAULT_SETTINGS, candidateHabit: true, association: 'off' }, habits, []);
   again.handleKey({ key: 'u' });
   again.handleKey({ key: '3' });
+  assert.equal(again.getState().converted, '已');
   again.handleKey({ key: 'ArrowDown' });
   assert.equal(again.getState().candidates[0]?.text, '已');
+});
+
+test('a chosen phrase becomes the default conversion next time', () => {
+  const habits = emptyHabits();
+  const first = new Composer(dict);
+  first.configure({ ...DEFAULT_SETTINGS, candidateHabit: true, association: 'off' }, habits, []);
+  type(first, ['h', 'k', '4', 'g', '4']);
+  first.handleKey({ key: 'ArrowDown' });
+  const index = first.getState().candidates.findIndex((item) => item.text === '策士');
+  assert.ok(index >= 0);
+  first.chooseCandidate(index);
+  first.handleKey({ key: 'Enter' });
+
+  const again = new Composer(dict);
+  again.configure({ ...DEFAULT_SETTINGS, candidateHabit: true, association: 'off' }, habits, []);
+  type(again, ['h', 'k', '4', 'g', '4']);
+  assert.equal(again.getState().converted, '策士');
 });
 
 test('candidate habit does not rewrite converted text and flip back inside a phrase', () => {
@@ -786,7 +804,7 @@ test('di becomes 第 before numerals', () => {
     [],
   );
   type(composer, ['2', 'u', '4']);
-  assert.equal(composer.getState().converted, '地');
+  assert.equal(composer.getState().converted, '弟');
   composer.handleKey({ key: '1', literal: true });
   assert.equal(composer.getState().composition, '第1');
   composer.handleKey({ key: 'Home' });
@@ -801,6 +819,82 @@ test('di becomes 第 before numerals', () => {
   type(formal, ['2', 'u', '4']);
   formal.insertPaste('壹');
   assert.equal(formal.getState().composition, '第壹');
+});
+
+test('common units follow Arabic and Chinese numerals', () => {
+  const cases: Array<{ keys: string[]; expected: string }> = [
+    { keys: ['e', 'k', '7'], expected: '個' },
+    { keys: ['v', 'u', ';', '4'], expected: '項' },
+    { keys: ['w', 'u', 'l', '6'], expected: '條' },
+    { keys: ['5', 'j', '/', '3'], expected: '種' },
+  ];
+  for (const item of cases) {
+    const composer = new Composer(dict);
+    const first = composer.handleKey({ key: '3', literal: true });
+    assert.equal(first.commit, '3');
+    type(composer, item.keys);
+    assert.equal(composer.getState().composition, item.expected);
+    composer.handleKey({ key: 'ArrowDown' });
+    assert.equal(composer.getState().candidates[0]?.text, item.expected);
+  }
+
+  const mixed = new Composer(dict);
+  type(mixed, ['s', 'u', '3']);
+  mixed.handleKey({ key: '3', literal: true });
+  type(mixed, ['v', 'u', ';', '4']);
+  assert.equal(mixed.getState().composition, '你3項');
+
+  const chinese = new Composer(dict);
+  type(chinese, ['n', '0', 'v', 'u', ';', '4']);
+  assert.equal(chinese.getState().converted, '三項');
+
+  const formal = new Composer(dict);
+  type(formal, ['u', ' ']);
+  chooseText(formal, '壹');
+  type(formal, ['v', 'u', ';', '4']);
+  assert.equal(formal.getState().composition, '壹項');
+});
+
+test('date and time unit combinations convert as units', () => {
+  const cases: Array<{ keys: string[]; expected: string }> = [
+    { keys: ['s', 'u', '0', '6', 'm', ',', '4', 'b', '4', 'g', '6', 'z', 'p', ' '], expected: '年月日時分' },
+    { keys: ['s', 'u', '0', '6', 'm', ',', '4', 'b', '4', '5', '4', 'm', ',', '4', 'b', '4'], expected: '年月日至月日' },
+    { keys: ['m', ',', '4', 'b', '4', '5', '4', 'm', ',', '4', 'b', '4'], expected: '月日至月日' },
+    { keys: ['g', '6', 'z', 'p', 'a', 'u', 'l', '3'], expected: '時分秒' },
+    { keys: ['g', '6', '-', '4', 'm', ',', '4', '5', '4', 'u', ' ', 'm', ',', '4', 'j', '3', 'b', '4'], expected: '十二月至一月五日' },
+    { keys: ['g', '6', '-', '4', 'm', ',', '4', 'n', '0', 'g', '6', 'b', '4'], expected: '十二月三十日' },
+    { keys: ['n', '0', ' ', 'm', ',', '4', 'u', ' ', 'b', '4'], expected: '三月一日' },
+    { keys: ['n', '0', ' ', 'g', '6', 'n', '0', ' ', 'g', '6', 'z', 'p', ' '], expected: '三時三十分' },
+  ];
+  for (const item of cases) {
+    const composer = new Composer(dict);
+    type(composer, item.keys);
+    assert.equal(composer.getState().composition, item.expected);
+  }
+
+  const tenMinutes = new Composer(dict);
+  type(tenMinutes, ['g', '6', 'z', 'p', ' ']);
+  assert.equal(tenMinutes.getState().converted, '十分');
+  const diary = new Composer(dict);
+  type(diary, ['b', '4', '5', '4']);
+  assert.equal(diary.getState().converted, '日誌');
+
+  const unitsFirst = new Composer(dict);
+  type(unitsFirst, ['s', 'u', '0', '6', 'm', ',', '4', 'b', '4']);
+  assert.equal(unitsFirst.getState().converted, '年月日');
+  unitsFirst.handleKey({ key: 'Home' });
+  unitsFirst.handleKey({ key: 'ArrowRight' });
+  for (const character of '12') unitsFirst.handleKey({ key: character, literal: true });
+  unitsFirst.handleKey({ key: 'ArrowRight' });
+  for (const character of '30') unitsFirst.handleKey({ key: character, literal: true });
+  assert.equal(unitsFirst.getState().composition, '年12月30日');
+
+  const mixed = new Composer(dict);
+  type(mixed, ['m', ',', '4', 'b', '4', '5', '4', 'm', ',', '4', 'b', '4']);
+  assert.equal(mixed.getState().composition, '月日至月日');
+  mixed.handleKey({ key: 'Home' });
+  for (const character of '12') mixed.handleKey({ key: character, literal: true });
+  assert.equal(mixed.getState().composition, '12月日至月日');
 });
 
 test('paste stays inside the composition', () => {

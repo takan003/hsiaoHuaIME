@@ -1,5 +1,5 @@
 import { Dictionary } from './dictionary.js';
-import { displayReading, isBopomofo, isTone, stripTone, SyllableBuilder } from './bopomofo.js';
+import { displayReading, hasTone, isBopomofo, isTone, stripTone, SyllableBuilder } from './bopomofo.js';
 import { mapKey, PUNCTUATION_PAGE, rewriteHsu } from './layout.js';
 import {
   DEFAULT_SETTINGS,
@@ -19,10 +19,202 @@ export const CANDIDATE_PAGE_SIZE = 10;
 
 const NUMERALS = new Set('０１２３４５６７８９零〇一二三四五六七八九十百千萬億兩壹貳參肆伍陸柒捌玖拾佰仟'.split(''));
 
+function isNumeralChar(character: string): boolean {
+  return /^[0-9]$/.test(character) || NUMERALS.has(character);
+}
+
 function startsWithNumeral(text: string): boolean {
   const first = [...text][0] ?? '';
-  return /^[0-9]$/.test(first) || NUMERALS.has(first);
+  return isNumeralChar(first);
 }
+
+// Common measure words / units that follow Arabic or Chinese numerals.
+// A matching unit gets priority when the previous character is a numeral.
+const PREFERRED_UNITS: Record<string, string[]> = {
+  'ㄍㄜˋ': ['個'],
+  'ㄍㄜ˙': ['個'],
+  'ㄒㄧㄤˋ': ['項'],
+  'ㄊㄧㄠˊ': ['條'],
+  'ㄓㄨㄥˇ': ['種'],
+  'ㄨㄟˋ': ['位'],
+  'ㄇㄧㄥˊ': ['名'],
+  'ㄐㄧㄢˋ': ['件'],
+  'ㄈㄣˋ': ['份'],
+  'ㄘˋ': ['次'],
+  'ㄏㄨㄟˊ': ['回'],
+  'ㄅㄧㄢˋ': ['遍'],
+  'ㄙㄨㄟˋ': ['歲'],
+  'ㄋㄧㄢˊ': ['年'],
+  'ㄩㄝˋ': ['月'],
+  'ㄖˋ': ['日'],
+  'ㄓㄡ': ['週', '周'],
+  'ㄈㄣ': ['分'],
+  'ㄇㄧㄠˇ': ['秒'],
+  'ㄩㄢˊ': ['元', '員', '圓'],
+  'ㄎㄨㄞˋ': ['塊'],
+  'ㄐㄧㄠˇ': ['角', '腳'],
+  'ㄎㄜˋ': ['克', '課', '刻'],
+  'ㄐㄧㄣ': ['斤'],
+  'ㄔˇ': ['尺'],
+  'ㄌㄧˇ': ['里'],
+  'ㄕㄥ': ['升', '聲'],
+  'ㄉㄨˋ': ['度'],
+  'ㄧㄝˋ': ['頁', '夜', '葉'],
+  'ㄓㄤ': ['張', '章'],
+  'ㄓ': ['支', '隻', '枝'],
+  'ㄊㄞˊ': ['台', '臺'],
+  'ㄌㄧㄤˋ': ['輛'],
+  'ㄐㄧㄚˋ': ['架'],
+  'ㄊㄡˊ': ['頭'],
+  'ㄆㄧˇ': ['匹'],
+  'ㄕㄨㄤ': ['雙'],
+  'ㄉㄨㄟˋ': ['對', '隊'],
+  'ㄗㄨˇ': ['組'],
+  'ㄆㄧ': ['批'],
+  'ㄒㄧㄤ': ['箱', '鄉'],
+  'ㄏㄜˊ': ['盒'],
+  'ㄅㄠ': ['包'],
+  'ㄉㄞˋ': ['袋'],
+  'ㄆㄧㄥˊ': ['瓶'],
+  'ㄅㄟ': ['杯'],
+  'ㄨㄢˇ': ['碗', '晚'],
+  'ㄆㄢˊ': ['盤'],
+  'ㄘㄢ': ['餐'],
+  'ㄉㄠˋ': ['道'],
+  'ㄊㄧˊ': ['題'],
+  'ㄐㄧㄝˊ': ['節'],
+  'ㄉㄨㄢˋ': ['段'],
+  'ㄐㄩˋ': ['句'],
+  'ㄗˋ': ['字'],
+  'ㄏㄤˊ': ['行'],
+  'ㄌㄧㄝˋ': ['列'],
+  'ㄆㄞˊ': ['排'],
+  'ㄏㄠˋ': ['號'],
+  'ㄌㄡˊ': ['樓'],
+  'ㄘㄥˊ': ['層'],
+  'ㄐㄧㄢ': ['間'],
+  'ㄏㄨˋ': ['戶'],
+  'ㄐㄧㄚ': ['家'],
+  'ㄙㄨㄛˇ': ['所'],
+  'ㄙㄠ': ['艘'],
+  'ㄅㄢ': ['班'],
+  'ㄔㄤˇ': ['場', '廠'],
+  'ㄐㄩˊ': ['局'],
+  'ㄌㄨㄣˊ': ['輪'],
+  'ㄆㄞ': ['拍'],
+  'ㄈㄚ': ['發'],
+  'ㄇㄟˊ': ['枚'],
+  'ㄎㄜ': ['顆', '棵', '科'],
+  'ㄌㄧˋ': ['粒', '例'],
+  'ㄆㄧㄢˋ': ['片'],
+  'ㄍㄣ': ['根'],
+  'ㄅㄚˇ': ['把'],
+  'ㄇㄧㄢˋ': ['面'],
+  'ㄕㄢˋ': ['扇'],
+  'ㄈㄨˊ': ['幅'],
+  'ㄈㄨˋ': ['副'],
+  'ㄊㄠˋ': ['套'],
+  'ㄑㄩㄣˊ': ['群'],
+  'ㄉㄨㄟ': ['堆'],
+  'ㄔㄨㄢˋ': ['串'],
+  'ㄕㄨˋ': ['束'],
+  'ㄐㄩㄢˇ': ['捲'],
+  'ㄎㄨㄣˇ': ['捆'],
+  'ㄓㄣˋ': ['陣', '鎮'],
+  'ㄈㄢ': ['番'],
+  'ㄊㄤˋ': ['趟'],
+  'ㄗㄠ': ['遭'],
+  'ㄒㄧㄚˋ': ['下'],
+  'ㄑㄩㄢˊ': ['拳'],
+  'ㄉㄠ': ['刀'],
+  'ㄓㄣ': ['針'],
+  'ㄒㄧㄢˋ': ['線', '縣'],
+  'ㄉㄧ': ['滴'],
+  'ㄎㄡˇ': ['口'],
+  'ㄖㄣˊ': ['人'],
+  'ㄌㄧㄢˊ': ['連'],
+  'ㄧㄥˊ': ['營'],
+  'ㄕ': ['師'],
+  'ㄌㄩˇ': ['旅'],
+  'ㄊㄨㄢˊ': ['團'],
+  'ㄐㄩㄣ': ['軍'],
+  'ㄕㄥˇ': ['省'],
+  'ㄕˋ': ['市', '式', '室'],
+  'ㄑㄩ': ['區'],
+  'ㄘㄨㄣ': ['村'],
+  'ㄌㄧㄣˊ': ['鄰'],
+  'ㄍㄨㄢˇ': ['館'],
+  'ㄉㄧㄢˋ': ['店'],
+  'ㄒㄧㄠˋ': ['校'],
+  'ㄒㄧˋ': ['系'],
+  'ㄐㄧㄝˋ': ['屆'],
+  'ㄑㄧˊ': ['期'],
+  'ㄖㄣˋ': ['任'],
+  'ㄉㄧㄢˇ': ['點'],
+  'ㄐㄧˊ': ['級'],
+  'ㄉㄥˇ': ['等'],
+  'ㄌㄟˋ': ['類'],
+  'ㄎㄨㄢˇ': ['款'],
+  'ㄒㄧㄥˊ': ['型'],
+  'ㄧㄤˋ': ['樣'],
+  'ㄇㄨˋ': ['目'],
+  'ㄗㄜˊ': ['則'],
+  'ㄢˋ': ['案'],
+  'ㄨㄣˋ': ['問'],
+  'ㄇㄚˇ': ['碼'],
+  'ㄆㄧㄢ': ['篇'],
+  'ㄌㄢˊ': ['欄'],
+  'ㄍㄜˊ': ['格'],
+};
+
+const PREFERRED_UNIT_BASES: Record<string, string[]> = {};
+for (const [reading, chars] of Object.entries(PREFERRED_UNITS)) {
+  const base = stripTone(reading);
+  const bucket = PREFERRED_UNIT_BASES[base] ?? (PREFERRED_UNIT_BASES[base] = []);
+  for (const character of chars) {
+    if (!bucket.includes(character)) bucket.push(character);
+  }
+}
+
+function preferredUnitChars(reading: string, loose = false): string[] {
+  if (!reading) return [];
+  const exact = PREFERRED_UNITS[reading];
+  if (exact) return exact;
+  if (!loose && hasTone(reading)) return [];
+  return PREFERRED_UNIT_BASES[stripTone(reading)] ?? [];
+}
+
+const DATE_UNIT_CHARS: Record<string, string> = {
+  'ㄋㄧㄢˊ': '年',
+  'ㄩㄝˋ': '月',
+  'ㄖˋ': '日',
+  'ㄈㄣ': '分',
+  'ㄇㄧㄠˇ': '秒',
+  'ㄓˋ': '至',
+  'ㄉㄧㄢˇ': '點',
+  'ㄏㄠˋ': '號',
+  'ㄎㄜˋ': '刻',
+};
+
+const DATE_NUMERAL_CHARS: Record<string, string> = {
+  'ㄧ': '一',
+  'ㄦˋ': '二',
+  'ㄙㄢ': '三',
+  'ㄙˋ': '四',
+  'ㄨˇ': '五',
+  'ㄌㄧㄡˋ': '六',
+  'ㄑㄧ': '七',
+  'ㄅㄚ': '八',
+  'ㄐㄧㄡˇ': '九',
+  'ㄅㄞˇ': '百',
+  'ㄑㄧㄢ': '千',
+  'ㄨㄢˋ': '萬',
+  'ㄧˋ': '億',
+  'ㄌㄧㄥˊ': '〇',
+  'ㄌㄧㄤˇ': '兩',
+};
+
+const DATE_DIGITS = '0123456789０１２３４５６７８９';
 
 function isReadingText(text: string): boolean {
   const chars = [...text];
@@ -63,6 +255,7 @@ export class Composer {
   private associationOpen = false;
   private associationSeed = '';
   private lastCommit = '';
+  private committedTail = '';
   private shiftArmed = false;
   private shiftHeld = false;
   private ctrlArmed = false;
@@ -374,6 +567,7 @@ export class Composer {
       if (slot) {
         slot.text = chosen.text;
         slot.locked = true;
+        slot.fromPhrase = chars.length > 1;
         if (readingChoice) slot.literal = true;
       }
       this.slots.splice(start + 1, Math.max(0, end - start - 1));
@@ -394,6 +588,7 @@ export class Composer {
       if (!slot) continue;
       slot.text = chars[i - start] ?? slot.text;
       slot.locked = true;
+      if (chars.length > 1) slot.fromPhrase = true;
     }
     this.dict.learn(chosen.text);
     this.dict.remember(chosen.reading, chosen.text);
@@ -500,21 +695,25 @@ export class Composer {
     if (this.slots.length === 0) return;
     const original = this.slots;
     const rebuilt: Slot[] = [];
+    let preceding = [...this.committedTail].at(-1) ?? '';
     let index = 0;
     while (index < original.length) {
       if (original[index]!.literal) {
         rebuilt.push(original[index]!);
+        preceding = [...original[index]!.text].at(-1) ?? preceding;
         index += 1;
         continue;
       }
       let end = index;
       while (end < original.length && !original[end]!.literal) end += 1;
       this.slots = original.slice(index, end);
-      this.convertRange();
+      this.convertRange(preceding);
+      preceding = [...(this.slots.at(-1)?.text ?? '')].at(-1) ?? preceding;
       rebuilt.push(...this.slots);
       index = end;
     }
     this.slots = rebuilt;
+    this.applyDateTimeUnits();
     this.applyOrdinalDi();
   }
 
@@ -576,7 +775,7 @@ export class Composer {
     return targets;
   }
 
-  private convertRange(): void {
+  private convertRange(precedingChar = ''): void {
     const n = this.slots.length;
     if (n === 0) return;
     const freezeEnd = this.slots.reduce((end, slot, index) => (slot.locked ? index : end), -1);
@@ -668,11 +867,15 @@ export class Composer {
               primary = (choices.find((item) => !this.dict.isRare(item.text)) ?? choices[0])?.text;
             }
           }
+          const previous = i === 0 ? precedingChar : state.lastChar;
+          const unitChars = len === 1 ? preferredUnitChars(readings[0] ?? '', loose) : [];
+          const habitReading = readings.join(' ');
           for (const text of texts) {
             const lastChar = [...text].at(-1) ?? state.lastChar;
             const fromDictionary = options.some((item) => item.text === text);
             const keepPhrase =
               fromDictionary && len > 1 && text === span.map((slot) => slot.text).join('') ? 1.5 : 0;
+            const unitBoost = len === 1 && unitChars.includes(text) && isNumeralChar(previous) ? 4 : 0;
             remember(i + len, {
               score:
                 state.score +
@@ -680,6 +883,9 @@ export class Composer {
                 0.18 * this.dict.scoreForConversion(text, readings[0] ?? '', loose) +
                 (fromDictionary ? 12 * (len - 1) : 0) +
                 keepPhrase +
+                unitBoost +
+                this.dict.habitBonus(text, habitReading, 6) +
+                (len > 1 ? this.dict.charHabitBonus(text, readings, 6) : 0) +
                 (primary && text === primary ? 8 : 0),
               prevPos: i,
               prevChar: state.lastChar,
@@ -790,6 +996,15 @@ export class Composer {
     }
 
     this.candidates = chars.length ? [chars[0]!, ...phrases, ...chars.slice(1)] : phrases;
+    const targetSlot = this.slots[this.cursor];
+    const unitChars = preferredUnitChars(targetSlot?.builder.reading ?? '', Boolean(targetSlot?.loose));
+    if (unitChars.length && isNumeralChar(this.precedingChar(this.cursor))) {
+      const unitIndex = this.candidates.findIndex((item) => unitChars.includes(item.text));
+      if (unitIndex > 0) {
+        const [chosen] = this.candidates.splice(unitIndex, 1);
+        if (chosen) this.candidates.unshift(chosen);
+      }
+    }
     const next = this.slots[this.cursor + 1];
     if (next && startsWithNumeral(next.text)) {
       const ordinal = this.candidates.findIndex((item) => item.text === '第');
@@ -804,6 +1019,93 @@ export class Composer {
     this.punctuationOpen = false;
     this.associationOpen = false;
     this.associationSeed = '';
+  }
+
+  private applyDateTimeUnits(): void {
+    if (!this.slots.length) return;
+    interface DateToken {
+      index: number;
+      kind: 'unit' | 'ambigTime' | 'num' | 'literalNum' | 'other';
+      unit?: string;
+      reading?: string;
+    }
+    const tokens: DateToken[] = this.slots.map((slot, index) => {
+      if (slot.literal) {
+        const chars = [...slot.text];
+        if (chars.length && chars.every((character) => DATE_DIGITS.includes(character))) {
+          return { index, kind: 'literalNum' };
+        }
+        return { index, kind: 'other' };
+      }
+      const reading = slot.builder.reading;
+      if (reading === 'ㄕˊ') return { index, kind: 'ambigTime', reading };
+      if (DATE_UNIT_CHARS[reading]) return { index, kind: 'unit', unit: DATE_UNIT_CHARS[reading], reading };
+      if (DATE_NUMERAL_CHARS[reading]) return { index, kind: 'num', reading };
+      return { index, kind: 'other' };
+    });
+    const isDateTimeToken = (token: DateToken) =>
+      token.kind === 'unit' || token.kind === 'ambigTime' || token.kind === 'num' || token.kind === 'literalNum';
+    const setText = (token: DateToken, text: string): void => {
+      const slot = this.slots[token.index];
+      if (!slot || slot.literal || slot.locked) return;
+      slot.text = text;
+      slot.fromPhrase = false;
+    };
+
+    let cursor = 0;
+    while (cursor < tokens.length) {
+      if (!isDateTimeToken(tokens[cursor]!)) {
+        cursor += 1;
+        continue;
+      }
+      let end = cursor;
+      while (end < tokens.length && isDateTimeToken(tokens[end]!)) end += 1;
+      const run = tokens.slice(cursor, end);
+      const unitCount = run.filter((token) => token.kind === 'unit' && token.unit !== '至').length;
+      const ambigCount = run.filter((token) => token.kind === 'ambigTime').length;
+      let hasRange = false;
+      for (let i = 1; i < run.length - 1; i += 1) {
+        if (run[i]!.kind === 'unit' && run[i]!.unit === '至') hasRange = true;
+      }
+      if (unitCount >= 2 || hasRange || (unitCount >= 1 && ambigCount >= 2)) {
+        for (let i = 0; i < run.length; i += 1) {
+          const token = run[i]!;
+          if (token.kind === 'unit') {
+            setText(token, token.unit ?? '');
+            continue;
+          }
+          if (token.kind === 'num') {
+            const mapped = DATE_NUMERAL_CHARS[token.reading ?? ''] ?? '';
+            if (mapped) setText(token, mapped);
+            continue;
+          }
+          if (token.kind !== 'ambigTime') continue;
+          const prev = i > 0 ? run[i - 1] : undefined;
+          const next = i < run.length - 1 ? run[i + 1] : undefined;
+          let resolved = '十';
+          if (prev?.kind === 'literalNum') {
+            resolved = '時';
+          } else if (prev?.kind === 'unit') {
+            const nextUnit = next?.kind === 'unit' ? next.unit : '';
+            resolved = ['分', '秒', '點'].includes(nextUnit ?? '') ? '時' : '十';
+          } else if (prev?.kind === 'num' || prev?.kind === 'ambigTime') {
+            if (next?.kind === 'num') {
+              let look = i + 1;
+              while (look < run.length && (run[look]!.kind === 'num' || run[look]!.kind === 'ambigTime')) look += 1;
+              const nextUnit = run[look]?.kind === 'unit' ? run[look]!.unit : '';
+              resolved = ['分', '秒', '點'].includes(nextUnit ?? '') ? '時' : '十';
+            } else {
+              resolved = '十';
+            }
+          } else if (!prev) {
+            const nextUnit = next?.kind === 'unit' ? next.unit : '';
+            resolved = ['分', '秒', '點'].includes(nextUnit ?? '') ? '時' : '十';
+          }
+          setText(token, resolved);
+        }
+      }
+      cursor = end;
+    }
   }
 
   private applyOrdinalDi(): void {
@@ -976,8 +1278,18 @@ export class Composer {
     }
   }
 
+  private precedingChar(index: number): string {
+    for (let i = index - 1; i >= 0; i -= 1) {
+      const chars = [...(this.slots[i]?.text ?? '')];
+      if (chars.length) return chars.at(-1) ?? '';
+    }
+    return [...this.committedTail].at(-1) ?? '';
+  }
+
   private commitText(text: string): void {
-    this.lastCommit += toFullWidth(text, this.fullWidth);
+    const output = toFullWidth(text, this.fullWidth);
+    this.lastCommit += output;
+    this.committedTail = [...(this.committedTail + output)].slice(-8).join('');
   }
 
   private toggleMode(): void {

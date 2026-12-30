@@ -246,7 +246,7 @@ const DEFAULT_UI_SETTINGS = {
   layout: 'daqian',
   emoji: true,
   rareChars: true,
-  candidateHabit: false,
+  candidateHabit: true,
   association: 'forward',
   associationHabit: false,
   customHabit: false,
