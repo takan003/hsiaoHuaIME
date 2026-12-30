@@ -44,6 +44,7 @@ class Dictionary {
                         bool loose = false) const;
   std::vector<Candidate> CandidatesFor(const std::vector<std::string>& readings, bool loose) const;
   bool HasPhrase(const std::string& text) const;
+  int PhraseFrequency(const std::string& text) const;
   std::vector<Candidate> Associate(const std::string& seed) const;
 
  private:

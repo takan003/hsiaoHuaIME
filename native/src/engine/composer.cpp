@@ -886,6 +886,7 @@ void Composer::ConvertUnlocked() {
   }
   slots_ = std::move(rebuilt);
   ApplyDateTimeUnits();
+  ApplyParticleContext();
   ApplyOrdinalDi();
 }
 
@@ -924,7 +925,6 @@ void Composer::ConvertRange(const std::string& precedingChar) {
   auto hardFrozen = [&](int index) {
     return index <= freezeEnd || slots_[static_cast<size_t>(index)].locked;
   };
-
   std::unordered_map<int, std::string> correlative;
   struct CorrelativeDefinition {
     const char* reading;
@@ -963,6 +963,36 @@ void Composer::ConvertRange(const std::string& precedingChar) {
     }
   }
 
+  std::vector<bool> phraseCovered(static_cast<size_t>(n), false);
+  for (int start = 0; start < n; ++start) {
+    if (hardFrozen(start) || slots_[static_cast<size_t>(start)].literal) continue;
+    std::vector<std::string> readings;
+    bool loose = false;
+    for (int len = 1; len <= std::min(6, n - start); ++len) {
+      const Slot& slot = slots_[static_cast<size_t>(start + len - 1)];
+      if (slot.literal || hardFrozen(start + len - 1)) break;
+      readings.push_back(slot.builder.Reading());
+      loose = loose || slot.loose;
+      if (len < 2) continue;
+      bool forced = false;
+      for (int offset = 0; offset < len; ++offset) {
+        if (correlative.find(start + offset) != correlative.end()) forced = true;
+      }
+      if (forced) continue;
+      const auto phraseOptions = dict_->CandidatesFor(readings, loose);
+      bool hasPhrase = false;
+      for (const auto& item : phraseOptions) {
+        if (static_cast<int>(Utf8Chars(item.text).size()) == len && IsHanOnly(item.text) && !dict_->IsRare(item.text)) {
+          hasPhrase = true;
+          break;
+        }
+      }
+      if (hasPhrase) {
+        for (int offset = 0; offset < len; ++offset) phraseCovered[static_cast<size_t>(start + offset)] = true;
+      }
+    }
+  }
+
   struct PathState {
     double score = 0;
     int prevPos = -1;
@@ -995,29 +1025,7 @@ void Composer::ConvertRange(const std::string& precedingChar) {
     for (const auto& item : states[static_cast<size_t>(i)]) incoming.push_back(item.second);
     if (incoming.empty()) continue;
     const Slot& currentSlot = slots_[static_cast<size_t>(i)];
-    bool startsPhrase = false;
-    if (!hardFrozen(i) && !currentSlot.literal) {
-      std::vector<std::string> spanReadings{currentSlot.builder.Reading()};
-      bool spanLoose = currentSlot.loose;
-      for (int len = 2; len <= std::min(6, n - i); ++len) {
-        const Slot& nextSlot = slots_[static_cast<size_t>(i + len - 1)];
-        if (hardFrozen(i + len - 1)) break;
-        spanReadings.push_back(nextSlot.builder.Reading());
-        spanLoose = spanLoose || nextSlot.loose;
-        const auto phraseOptions = dict_->CandidatesFor(spanReadings, spanLoose);
-        bool foundPhrase = false;
-        for (const auto& item : phraseOptions) {
-          if (static_cast<int>(Utf8Chars(item.text).size()) == len && IsHanOnly(item.text) && !dict_->IsRare(item.text)) {
-            foundPhrase = true;
-            break;
-          }
-        }
-        if (foundPhrase) {
-          startsPhrase = true;
-          break;
-        }
-      }
-    }
+    const bool startsPhrase = phraseCovered[static_cast<size_t>(i)];
 
     for (const auto& state : incoming) {
       if (hardFrozen(i)) {
@@ -1104,9 +1112,73 @@ void Composer::ConvertRange(const std::string& precedingChar) {
         // Prefer the primary char after a phrase only when this syllable cannot
         // form a dictionary word with the previous syllable (何必+問, not 文;
         // but 詞+語 → 詞語 must still win over 與).
+        const std::string previous = i == 0 ? precedingChar : state.lastChar;
+        const std::string contextReading = readings.empty() ? "" : StripTone(readings[0]);
+        auto isDegreeChar = [](const std::string& character) {
+          return character == "多" || character == "很" || character == "太" || character == "好" ||
+                 character == "真" || character == "超" || character == "最" || character == "更" ||
+                 character == "夠" || character == "挺" || character == "蠻" || character == "麼";
+        };
+        auto isVerbStartChar = [](const std::string& character) {
+          static const char* kChars[] = {
+              "除", "做", "工", "學", "看", "說", "聽", "讀", "寫", "走", "跑", "跳", "吃", "喝", "玩",
+              "買", "賣", "用", "拿", "放", "打", "拉", "推", "開", "關", "進", "出", "上", "下", "起",
+              "坐", "站", "想", "思", "考", "感", "覺", "愛", "恨", "問", "答", "回", "覆", "處", "理",
+              "改", "善", "解", "決", "協", "助", "幫", "支", "持", "配", "合", "參", "與", "行", "動",
+              "發", "展", "建", "設", "創", "造", "研", "究", "討", "論", "說", "明", "表", "示", "達",
+              "分", "享", "提", "供", "使", "操", "作", "控", "制", "管", "經", "營", "服", "務", "照",
+              "顧", "保", "護", "維", "修", "製", "生", "產", "加", "完", "成", "執", "實", "現", "到",
+              "獲", "得", "取", "增", "減", "少", "變", "調", "整", "設", "定", "啟", "閉", "儲", "存",
+              "刪", "確", "認", "檢", "查", "測", "試", "驗", "證", "析", "評", "估", "比", "較", "選",
+              "擇", "決", "判", "斷", "繼", "續"};
+          for (const char* item : kChars) {
+            if (character == item) return true;
+          }
+          return false;
+        };
+        std::string nextFirst;
+        if (i + 1 < n) {
+          const Slot& nextSlot = slots_[static_cast<size_t>(i + 1)];
+          std::string nextWord;
+          if (i + 2 < n) {
+            const Slot& afterNext = slots_[static_cast<size_t>(i + 2)];
+            const auto phraseOptions =
+                dict_->CandidatesFor({nextSlot.builder.Reading(), afterNext.builder.Reading()},
+                                     nextSlot.loose || afterNext.loose);
+            for (const auto& item : phraseOptions) {
+              if (static_cast<int>(Utf8Chars(item.text).size()) == 2 && IsHanOnly(item.text) &&
+                  !dict_->IsRare(item.text)) {
+                nextWord = item.text;
+                break;
+              }
+            }
+          }
+          if (nextWord.empty()) {
+            const auto nextChoices = dict_->LookupChars(nextSlot.builder.Reading(), nextSlot.loose);
+            if (!nextChoices.empty()) nextWord = nextChoices.front();
+          }
+          const auto nextChars = Utf8Chars(nextWord);
+          if (!nextChars.empty()) nextFirst = nextChars.front();
+        }
+        const bool degreeBefore = isDegreeChar(previous);
+        std::string contextPreferredChar;
+        if (len == 1) {
+          if (degreeBefore && contextReading == "ㄗㄠ") {
+            contextPreferredChar = "糟";
+          } else if (degreeBefore && contextReading == "ㄈㄢ") {
+            contextPreferredChar = "煩";
+          } else if (!readings.empty() && readings[0] == "ㄧˇ" && isVerbStartChar(previous) &&
+                     isVerbStartChar(nextFirst)) {
+            contextPreferredChar = "已";
+          } else if (!readings.empty() && readings[0] == "ㄗㄞˋ" && isVerbStartChar(nextFirst) &&
+                     (previous.empty() || std::string("我你他她它們正仍還").find(previous) == std::string::npos)) {
+            contextPreferredChar = "再";
+          }
+        }
+        const bool contextPreferred = !contextPreferredChar.empty();
         std::string primary;
         if (len == 1 && i > 0 && slots_[static_cast<size_t>(i - 1)].fromPhrase && !readings.empty() &&
-            !startsPhrase) {
+            !startsPhrase && !contextPreferred) {
           const Slot& prev = slots_[static_cast<size_t>(i - 1)];
           bool pairExists = false;
           for (const auto& item : dict_->CandidatesFor({prev.builder.Reading(), readings[0]}, prev.loose || slots_[static_cast<size_t>(i)].loose)) {
@@ -1133,7 +1205,6 @@ void Composer::ConvertRange(const std::string& precedingChar) {
             }
           }
         }
-        const std::string previous = i == 0 ? precedingChar : state.lastChar;
         const auto unitChars =
             len == 1 ? PreferredUnitChars(readings.empty() ? "" : readings[0], loose) : std::vector<std::string>{};
         std::string habitReading;
@@ -1148,19 +1219,22 @@ void Composer::ConvertRange(const std::string& precedingChar) {
           std::string previousText;
           for (int offset = 0; offset < len; ++offset) previousText += slots_[static_cast<size_t>(i + offset)].text;
           const double keepPhrase = fromDictionary && len > 1 && text == previousText ? 1.5 : 0.0;
+          const double phraseBonus =
+              fromDictionary && len > 1
+                  ? 12.0 * (len - 1) * (dict_->PhraseFrequency(text) > 0 ? 1.0 : 1.0 / 6.0)
+                  : 0.0;
           const double unitBoost =
               len == 1 && IsNumeralChar(previous) &&
                       std::find(unitChars.begin(), unitChars.end(), text) != unitChars.end()
                   ? 4.0
                   : 0.0;
           const double habitScore =
-              len == 1
-                  ? (startsPhrase ? 0.0 : dict_->HabitBonus(text, habitReading, 6.0))
-                  : dict_->HabitBonus(text, habitReading, 6.0) + dict_->CharHabitBonus(text, readings, 6.0);
+              len == 1 && (startsPhrase || contextPreferred) ? 0.0 : dict_->HabitBonus(text, habitReading, 6.0);
+          const double contextBoost = text == contextPreferredChar ? 8.0 : 0.0;
           PathState next;
           next.score = state.score + ContextScore(state.lastChar, text, i + len, readings, loose) +
                        0.18 * dict_->ScoreForConversion(text, readings.empty() ? "" : readings[0], loose) +
-                       (fromDictionary ? 12.0 * (len - 1) : 0.0) + keepPhrase + unitBoost + habitScore +
+                       phraseBonus + keepPhrase + unitBoost + contextBoost + habitScore +
                        (!primary.empty() && text == primary ? 8.0 : 0.0);
           next.prevPos = i;
           next.prevChar = state.lastChar;
@@ -1339,6 +1413,48 @@ void Composer::OpenCandidates() {
   punctuationOpen_ = false;
   associationOpen_ = false;
   associationSeed_.clear();
+}
+
+void Composer::ApplyParticleContext() {
+  auto isAdverbEnd = [](const std::string& character) {
+    static const char* kChars[] = {"極", "快", "慢", "力", "聲", "靜", "細", "楚", "單", "然", "斷",
+                                   "續", "烈", "情", "柔", "敢", "利", "功", "實", "慎", "禮", "貌",
+                                   "嚴", "肅", "認", "心", "興", "奮", "動", "苦"};
+    for (const char* item : kChars) {
+      if (character == item) return true;
+    }
+    return false;
+  };
+  auto isVerbStart = [](const std::string& character) {
+    static const char* kChars[] = {
+        "除", "做", "工", "學", "看", "說", "聽", "讀", "寫", "走", "跑", "跳", "吃", "喝", "玩", "買",
+        "賣", "用", "拿", "放", "打", "拉", "推", "開", "關", "進", "出", "上", "下", "起", "坐", "站",
+        "想", "思", "考", "感", "覺", "愛", "恨", "問", "答", "回", "覆", "處", "理", "改", "善", "解",
+        "決", "協", "助", "幫", "支", "持", "配", "合", "參", "與", "行", "動", "發", "展", "建", "設",
+        "創", "造", "研", "究", "討", "論", "說", "明", "表", "示", "達", "分", "享", "提", "供", "使",
+        "操", "作", "控", "制", "管", "經", "營", "服", "務", "照", "顧", "保", "護", "維", "修", "製",
+        "生", "產", "加", "完", "成", "執", "實", "現", "達", "到", "獲", "得", "取", "增", "減", "少",
+        "變", "調", "整", "設", "定", "啟", "閉", "儲", "存", "刪", "確", "認", "檢", "查", "測", "試",
+        "驗", "證", "析", "評", "估", "比", "較", "選", "擇", "決", "判"};
+    for (const char* item : kChars) {
+      if (character == item) return true;
+    }
+    return false;
+  };
+  for (int i = 1; i + 1 < static_cast<int>(slots_.size()); ++i) {
+    Slot& slot = slots_[static_cast<size_t>(i)];
+    if (slot.literal || slot.locked) continue;
+    if (StripTone(slot.builder.Reading()) != "ㄉㄜ") continue;
+    if (slot.text != "的" && slot.text != "得") continue;
+    const auto prevChars = Utf8Chars(slots_[static_cast<size_t>(i - 1)].text);
+    const auto nextChars = Utf8Chars(slots_[static_cast<size_t>(i + 1)].text);
+    const std::string prev = prevChars.empty() ? "" : prevChars.back();
+    const std::string next = nextChars.empty() ? "" : nextChars.front();
+    if (isAdverbEnd(prev) && isVerbStart(next)) {
+      slot.text = "地";
+      slot.fromPhrase = false;
+    }
+  }
 }
 
 void Composer::ApplyDateTimeUnits() {

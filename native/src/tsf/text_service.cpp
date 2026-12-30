@@ -897,7 +897,9 @@ void TextService::ToggleShiftTap() {
   EnsureFocusContext();
   SharedDictionary()->ReloadUserData();
   if (SharedDictionary()->Settings().hotkeys.toggleMode != "Shift") return;
-  if (IsPasswordInput(focusContext_)) return;
+  // Use the cached focus state here: this runs inside the low-level keyboard
+  // hook, where a synchronous TSF edit session can time out in some hosts.
+  if (passwordInput_) return;
   ToggleInputMode();
 }
 
@@ -910,11 +912,12 @@ bool TextService::HandleSpaceHotkey(bool keyDown, bool keyUp) {
   if (!keyDown || !composer_) return false;
   if (spaceHotkeyDown_) return true;
   const bool ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
-  const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+  const bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0 || shiftDown_;
   const bool alt = (GetAsyncKeyState(VK_MENU) & 0x8000) != 0;
   if (alt || (!ctrl && !shift)) return false;
-  EnsureFocusContext();
-  if (IsPasswordInput(focusContext_)) return false;
+  // Low-level hooks must stay fast. Use the cached password-field state
+  // instead of opening a synchronous TSF edit session inside the hook.
+  if (passwordInput_) return false;
   if (Dictionary* dict = SharedDictionary()) dict->ReloadUserData();
   KeyEvent event;
   event.key = "Space";

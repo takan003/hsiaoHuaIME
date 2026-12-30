@@ -267,6 +267,10 @@ export class Dictionary {
     return items;
   }
 
+  phraseFrequency(text: string): number {
+    return this.data.freq[text] ?? 0;
+  }
+
   hasPhrase(text: string): boolean {
     this.ensurePhraseIndex();
     return this.phraseTexts.has(text) || this.custom.some((item) => item.text === text);

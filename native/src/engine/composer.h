@@ -78,6 +78,7 @@ class Composer {
   std::string AssociationSeedBeforeCaret() const;
   void LockSeedSlots(const std::string& seed);
   void ApplyDateTimeUnits();
+  void ApplyParticleContext();
   void ApplyOrdinalDi();
   void PlaceReadingOnFirstPage();
   void OpenPunctuation();

@@ -53,6 +53,13 @@ const HOTKEY_LABELS = [
 ];
 
 const UPDATE_NOTES = [
+  { at: '2026.12.30 16:24', text: '修正部分程式無法用 Shift+空白 切換全形／半形的問題：低層鍵盤鉤子改用穩定的 Shift 狀態與快取的密碼欄位狀態，避免部分程式逾時漏接。' },
+  { at: '2026.12.30 13:25', text: '修正「已開啟」「再繼續」「校正」等常見詞語被選成「以」「在」「釋教正用」的問題，並降低低頻詞組搶字的情況。' },
+  { at: '2026.12.30 13:11', text: '修正副詞「地」被選成「的」的問題：例如「積極地除錯」會正確選「地」，「積極的態度」仍維持「的」。' },
+  { at: '2026.12.30 12:52', text: '修正「有夠煩的、很煩、好煩」被選成「繁」，以及「這一句」被選成「依據」等常見說法。' },
+  { at: '2026.12.30 12:38', text: '版本更新為 1.0.10：修正慣用字詞蓋過常見詞語的選詞問題，並修正「稍微、為何、多糟」等詞語選字。' },
+  { at: '2026.12.30 12:15', text: '修正「多糟、很糟、太糟、好糟、真糟、最糟、更糟」等常見說法被選成「遭」的問題。' },
+  { at: '2026.12.30 11:54', text: '再修正常用詞被慣用字覆蓋：詞語中的單字不再套用單字慣用，「稍微」「為何」會正確選詞；並補上「那麼糟／這麼糟」等常見詞條。' },
   { at: '2026.12.30 10:49', text: '版本更新為 1.0.9：修正嚴重的選詞錯誤問題。' },
   { at: '2026.12.30 10:37', text: '修正常見詞語被單字慣用搶走：像「為了」「遺漏」等詞典詞語會優先於先前選過的單字，不再變成「位了」「移漏」；開啟候選清單時也會把目前的詞語排在第一位。' },
   { at: '2026.12.30 09:26', text: '版本更新為 1.0.8：修改一些已知問題，並處理常見單位詞、日期時間與慣用字詞等相關字詞選用問題。' },
@@ -539,7 +546,7 @@ function versionNumber(value) {
 }
 
 function renderInstalledVersion(installed, newer) {
-  const text = versionNumber(installed) || '1.0.9';
+  const text = versionNumber(installed) || '1.0.10';
   document.querySelectorAll('.installed-version').forEach((node) => {
     node.replaceChildren(document.createTextNode(text));
     if (!newer) return;
@@ -573,7 +580,7 @@ async function checkLatestVersion() {
     document.querySelectorAll('.public-version').forEach((node) => {
       node.textContent = '尚未檢查';
     });
-    renderInstalledVersion('1.0.9', false);
+    renderInstalledVersion('1.0.10', false);
     document.querySelectorAll('.version-download').forEach((row) => {
       row.hidden = true;
     });

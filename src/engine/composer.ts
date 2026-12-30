@@ -216,6 +216,11 @@ const DATE_NUMERAL_CHARS: Record<string, string> = {
 
 const DATE_DIGITS = '0123456789０１２３４５６７８９';
 
+const ADVERB_END_CHARS = new Set([...'極快慢力聲靜細楚單然斷續烈情柔敢利功實慎禮貌嚴肅認心興奮動苦']);
+const VERB_START_CHARS = new Set(
+  [...'除做做工學看說聽讀寫走跑跳吃喝玩買賣用拿放打拉推開關進出上下起坐站想思考感覺愛恨問答回覆處理改善解決協助幫助支持配合參與進行推動發展建設創造研究討論說明表示表達分享提供使用操作控制管理經營服務照顧保護維護修理製造生產加工完成執行實現達到獲得取得增加減少改變調整設定開啟關閉儲存刪除確認檢查測試驗證分析評估比較選擇決定判斷繼續繼'],
+);
+
 function isReadingText(text: string): boolean {
   const chars = [...text];
   return chars.length > 0 && chars.every((character) => isBopomofo(character));
@@ -714,6 +719,7 @@ export class Composer {
     }
     this.slots = rebuilt;
     this.applyDateTimeUnits();
+    this.applyParticleContext();
     this.applyOrdinalDi();
   }
 
@@ -783,6 +789,35 @@ export class Composer {
     // Only user-locked syllables are frozen. Phrase choice is decided by dictionary
     // frequency + length bonus each time (好意→好意思, 常用詞→常用詞語).
     const hardFrozen = (index: number) => index <= freezeEnd || Boolean(this.slots[index]?.locked);
+    const phraseCovered = new Array<boolean>(n).fill(false);
+    for (let start = 0; start < n; start += 1) {
+      if (hardFrozen(start) || this.slots[start]!.literal) continue;
+      const readings: string[] = [];
+      let loose = false;
+      for (let len = 1; len <= Math.min(6, n - start); len += 1) {
+        const slot = this.slots[start + len - 1]!;
+        if (slot.literal || hardFrozen(start + len - 1)) break;
+        readings.push(slot.builder.reading);
+        loose = loose || slot.loose;
+        if (len < 2) continue;
+        let forced = false;
+        for (let offset = 0; offset < len; offset += 1) {
+          if (correlative.has(start + offset)) forced = true;
+        }
+        if (forced) continue;
+        const hasPhrase = this.dict
+          .candidatesFor([...readings], loose)
+          .some(
+            (item) =>
+              [...item.text].length === len &&
+              /^[\p{Script=Han}]+$/u.test(item.text) &&
+              !this.dict.isRare(item.text),
+          );
+        if (hasPhrase) {
+          for (let offset = 0; offset < len; offset += 1) phraseCovered[start + offset] = true;
+        }
+      }
+    }
 
     interface PathState {
       score: number;
@@ -808,29 +843,7 @@ export class Composer {
       const incoming = [...states[i]!.values()];
       if (incoming.length === 0) continue;
       const currentSlot = this.slots[i]!;
-      let startsPhrase = false;
-      if (!hardFrozen(i) && !currentSlot.literal) {
-        const spanReadings: string[] = [currentSlot.builder.reading];
-        let spanLoose = currentSlot.loose;
-        for (let len = 2; len <= Math.min(6, n - i); len += 1) {
-          const nextSlot = this.slots[i + len - 1]!;
-          if (hardFrozen(i + len - 1)) break;
-          spanReadings.push(nextSlot.builder.reading);
-          spanLoose = spanLoose || nextSlot.loose;
-          const phraseOptions = this.dict
-            .candidatesFor(spanReadings, spanLoose)
-            .some(
-              (item) =>
-                [...item.text].length === len &&
-                /^[\p{Script=Han}]+$/u.test(item.text) &&
-                !this.dict.isRare(item.text),
-            );
-          if (phraseOptions) {
-            startsPhrase = true;
-            break;
-          }
-        }
-      }
+      const startsPhrase = Boolean(phraseCovered[i]);
 
       for (const state of incoming) {
         if (hardFrozen(i)) {
@@ -876,9 +889,56 @@ export class Composer {
           // Prefer the primary char after a phrase only when this syllable cannot
           // form a dictionary word with the previous syllable (何必+問, not 文;
           // but 詞+語 → 詞語 must still win over 與).
+          const previous = i === 0 ? precedingChar : state.lastChar;
+          const contextReading = stripTone(readings[0] ?? '');
+          const degreeBefore = '多很太好真超最更夠挺蠻麼'.includes(previous);
+          let nextFirst = '';
+          if (i + 1 < n) {
+            const nextSlot = this.slots[i + 1]!;
+            let nextWord = '';
+            if (i + 2 < n) {
+              const afterNext = this.slots[i + 2]!;
+              const phraseOptions = this.dict
+                .candidatesFor([nextSlot.builder.reading, afterNext.builder.reading], nextSlot.loose || afterNext.loose)
+                .filter(
+                  (item) =>
+                    [...item.text].length === 2 &&
+                    /^[\p{Script=Han}]+$/u.test(item.text) &&
+                    !this.dict.isRare(item.text),
+                );
+              if (phraseOptions.length) nextWord = phraseOptions[0]!.text;
+            }
+            if (!nextWord) nextWord = this.dict.lookupChars(nextSlot.builder.reading, nextSlot.loose)[0] ?? '';
+            nextFirst = [...nextWord][0] ?? '';
+          }
+          let contextPreferredChar = '';
+          if (len === 1) {
+            if (degreeBefore && contextReading === 'ㄗㄠ') contextPreferredChar = '糟';
+            else if (degreeBefore && contextReading === 'ㄈㄢ') contextPreferredChar = '煩';
+            else if (
+              contextReading === 'ㄉㄜ' &&
+              ADVERB_END_CHARS.has(previous) &&
+              VERB_START_CHARS.has(nextFirst)
+            ) {
+              contextPreferredChar = '地';
+            } else if (
+              readings[0] === 'ㄧˇ' &&
+              VERB_START_CHARS.has(previous) &&
+              VERB_START_CHARS.has(nextFirst)
+            ) {
+              contextPreferredChar = '已';
+            } else if (
+              readings[0] === 'ㄗㄞˋ' &&
+              VERB_START_CHARS.has(nextFirst) &&
+              (!previous || !'我你他她它們正仍還'.includes(previous))
+            ) {
+              contextPreferredChar = '再';
+            }
+          }
+          const contextPreferred = Boolean(contextPreferredChar);
           const afterPhrase = i > 0 && Boolean(this.slots[i - 1]?.fromPhrase) && len === 1;
           let primary: string | undefined;
-          if (afterPhrase && !startsPhrase) {
+          if (afterPhrase && !startsPhrase && !contextPreferred) {
             const prev = this.slots[i - 1]!;
             const pairExists = this.dict
               .candidatesFor([prev.builder.reading, readings[0] ?? ''], prev.loose || Boolean(span[0]?.loose))
@@ -890,7 +950,6 @@ export class Composer {
               primary = (choices.find((item) => !this.dict.isRare(item.text)) ?? choices[0])?.text;
             }
           }
-          const previous = i === 0 ? precedingChar : state.lastChar;
           const unitChars = len === 1 ? preferredUnitChars(readings[0] ?? '', loose) : [];
           const habitReading = readings.join(' ');
           for (const text of texts) {
@@ -898,21 +957,25 @@ export class Composer {
             const fromDictionary = options.some((item) => item.text === text);
             const keepPhrase =
               fromDictionary && len > 1 && text === span.map((slot) => slot.text).join('') ? 1.5 : 0;
+            const phraseBonus =
+              fromDictionary && len > 1
+                ? 12 * (len - 1) * (this.dict.phraseFrequency(text) > 0 ? 1 : 1 / 6)
+                : 0;
             const unitBoost = len === 1 && unitChars.includes(text) && isNumeralChar(previous) ? 4 : 0;
+            const contextBoost = text === contextPreferredChar ? 8 : 0;
             const habitScore =
-              len === 1
-                ? startsPhrase
-                  ? 0
-                  : this.dict.habitBonus(text, habitReading, 6)
-                : this.dict.habitBonus(text, habitReading, 6) + this.dict.charHabitBonus(text, readings, 6);
+              len === 1 && (startsPhrase || contextPreferred)
+                ? 0
+                : this.dict.habitBonus(text, habitReading, 6);
             remember(i + len, {
               score:
                 state.score +
                 this.contextScore(state.lastChar, text, i + len, readings, loose) +
                 0.18 * this.dict.scoreForConversion(text, readings[0] ?? '', loose) +
-                (fromDictionary ? 12 * (len - 1) : 0) +
+                phraseBonus +
                 keepPhrase +
                 unitBoost +
+                contextBoost +
                 habitScore +
                 (primary && text === primary ? 8 : 0),
               prevPos: i,
@@ -1067,6 +1130,21 @@ export class Composer {
     this.punctuationOpen = false;
     this.associationOpen = false;
     this.associationSeed = '';
+  }
+
+  private applyParticleContext(): void {
+    for (let i = 1; i + 1 < this.slots.length; i += 1) {
+      const slot = this.slots[i]!;
+      if (slot.literal || slot.locked) continue;
+      if (stripTone(slot.builder.reading) !== 'ㄉㄜ') continue;
+      if (slot.text !== '的' && slot.text !== '得') continue;
+      const prev = [...(this.slots[i - 1]?.text ?? '')].at(-1) ?? '';
+      const next = [...(this.slots[i + 1]?.text ?? '')][0] ?? '';
+      if (ADVERB_END_CHARS.has(prev) && VERB_START_CHARS.has(next)) {
+        slot.text = '地';
+        slot.fromPhrase = false;
+      }
+    }
   }
 
   private applyDateTimeUnits(): void {

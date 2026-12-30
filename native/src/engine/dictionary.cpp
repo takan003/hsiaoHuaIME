@@ -583,6 +583,11 @@ void Dictionary::EnsurePhraseIndex() const {
   phraseIndexReady_ = true;
 }
 
+int Dictionary::PhraseFrequency(const std::string& text) const {
+  const auto hit = freq_.find(text);
+  return hit == freq_.end() ? 0 : static_cast<int>(hit->second);
+}
+
 bool Dictionary::HasPhrase(const std::string& text) const {
   EnsurePhraseIndex();
   if (phraseTexts_.count(text)) return true;
